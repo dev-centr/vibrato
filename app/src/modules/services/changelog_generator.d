@@ -32,7 +32,7 @@ class ChangelogGenerator
         
         try
         {
-            auto execResult = execute(["git", "log", "-p", "-n", to!string(commitCount)], null, Config.none, size_t.max, repoPath);
+            auto execResult = execute(["git", "log", "-p", "-n", to!string(commitCount)], null, Config.suppressConsole, size_t.max, repoPath);
             if (execResult.status != 0) {
                 proposal.rawDiff = "Error retrieving git log.";
                 return proposal;

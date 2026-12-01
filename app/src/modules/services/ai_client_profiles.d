@@ -1,7 +1,7 @@
 module modules.services.ai_client_profiles;
 
 import std.path : buildPath;
-import std.process : execute, environment;
+import std.process : execute, environment, Config;
 import std.string : replace, indexOf;
 
 struct AIClientProfile
@@ -301,7 +301,7 @@ bool isClientInstalled(AIClientProfile client)
         enum probe = "which";
     try
     {
-        auto result = execute([probe, client.launchCommand]);
+        auto result = execute([probe, client.launchCommand], null, Config.suppressConsole);
         return result.status == 0 && result.output.length > 0;
     }
     catch (Exception)

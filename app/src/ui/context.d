@@ -1,0 +1,137 @@
+/// Shared UI services for DevCentr pages (dui/dew host-agnostic).
+module ui.context;
+
+import dui;
+
+/// Host-provided services. The Win32 host and the headless test host implement this.
+interface UiHost
+{
+    /// Blocking native message box (owner = main window).
+    void message(string title, string body) @trusted;
+    /// Blocking yes/no question.
+    bool confirm(string title, string body) @trusted;
+    /// Mark the root dirty and repaint on the next frame.
+    void requestRebuild() @trusted nothrow;
+    /// Run `dg` on the UI thread (safe to call from worker threads).
+    void post(void delegate() dg) @trusted nothrow;
+    /// Copy text to the system clipboard.
+    void setClipboard(string text) @trusted;
+    /// Current logical viewport size.
+    float viewportWidth() @trusted nothrow;
+    float viewportHeight() @trusted nothrow;
+    /// Re-apply the OS window chrome after a theme switch (title bar dark mode).
+    void themeChanged(bool dark) @trusted nothrow;
+}
+
+private __gshared UiHost gHost;
+private shared int gInFlight;
+
+/// Number of runAsync tasks whose `done` callback has not run yet.
+int uiPendingTasks() @trusted nothrow
+{
+    import core.atomic : atomicLoad;
+
+    return atomicLoad(gInFlight);
+}
+
+void setUiHost(UiHost h) @trusted nothrow
+{
+    gHost = h;
+}
+
+UiHost uiHost() @trusted nothrow
+{
+    return gHost;
+}
+
+/// Show a message box (no-op when no host is attached, e.g. unit tests).
+void uiMessage(string title, string body) @trusted
+{
+    import modules.infra.logging : logInfo;
+
+    if (gHost !is null)
+        gHost.message(title, body);
+    else
+        logInfo("[message] " ~ title ~ ": " ~ body);
+}
+
+bool uiConfirm(string title, string body) @trusted
+{
+    if (gHost !is null)
+        return gHost.confirm(title, body);
+    return false;
+}
+
+void uiRebuild() @trusted nothrow
+{
+    if (gHost !is null)
+        gHost.requestRebuild();
+}
+
+void uiPost(void delegate() dg) @trusted nothrow
+{
+    if (gHost !is null)
+        gHost.post(dg);
+    else
+    {
+        try
+            dg();
+        catch (Exception)
+        {
+        }
+    }
+}
+
+/**
+ * Run `work` on a background thread, then `done` on the UI thread.
+ * Exceptions in `work` are logged and passed to `done` as a message.
+ */
+void runAsync(string label, void delegate() work, void delegate(string error) done = null) @trusted
+{
+    import core.atomic : atomicOp;
+    import core.thread : Thread;
+    import modules.infra.logging : logError, logInfo;
+
+    atomicOp!"+="(gInFlight, 1);
+    auto t = new Thread({
+        string err;
+        try
+        {
+            work();
+        }
+        catch (Throwable e)
+        {
+            err = e.msg;
+            try
+                logError("Background task '" ~ label ~ "' failed: " ~ e.msg);
+            catch (Exception)
+            {
+            }
+        }
+        uiPost(() {
+            scope (exit)
+                atomicOp!"-="(gInFlight, 1);
+            if (done !is null)
+                done(err);
+            uiRebuild();
+        });
+    });
+    t.isDaemon = true;
+    t.start();
+}
+
+void uiSetClipboard(string text) @trusted
+{
+    if (gHost !is null)
+        gHost.setClipboard(text);
+}
+
+float uiViewportWidth() @trusted nothrow
+{
+    return gHost !is null ? gHost.viewportWidth() : 1280;
+}
+
+float uiViewportHeight() @trusted nothrow
+{
+    return gHost !is null ? gHost.viewportHeight() : 800;
+}

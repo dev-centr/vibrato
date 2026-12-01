@@ -1,0 +1,673 @@
+/**
+ * DevCentr UI kit on top of dui/dew.
+ *
+ * - Layout fix-up pass so nested auto-sized stacks get intrinsic sizes
+ *   (dew 0.1.9 measures auto containers as 0 inside a parent stack).
+ * - Scroll areas driven by the host mouse wheel.
+ * - Text wrapping, chunked lists (dew lays out at most 128 children per node),
+ *   and small composition helpers used by every page.
+ */
+module ui.kit;
+
+import dui;
+import std.algorithm : canFind, max, min;
+import std.array : appender, split;
+import std.string : splitLines, strip;
+
+// ---------------------------------------------------------------------------
+// Build-scoped state (UI thread only)
+// ---------------------------------------------------------------------------
+
+private __gshared ThemeTokens gTokens;
+private __gshared float gContentWidth = 900;
+private __gshared bool[uint] gKeepAuto;
+
+/// One wheel-scrollable region registered during the current build.
+struct ScrollArea
+{
+    string key;
+    NodeId id;
+}
+
+private __gshared ScrollArea[] gScrollAreas;
+private __gshared float[string] gScrollOffsets;
+
+/// Reset per-build registries. Call at the start of every root build.
+void beginKitBuild(ThemeTokens tokens, float contentWidth) @trusted nothrow
+{
+    gTokens = tokens;
+    gContentWidth = contentWidth > 120 ? contentWidth : 120;
+    gScrollAreas.length = 0;
+    gKeepAuto = null;
+}
+
+ThemeTokens kitTokens() @trusted nothrow
+{
+    return gTokens;
+}
+
+/// Logical width available to page content (used for wrapping).
+float contentWidth() @trusted nothrow
+{
+    return gContentWidth;
+}
+
+ScrollArea[] scrollAreas() @trusted nothrow
+{
+    return gScrollAreas;
+}
+
+float scrollOffset(string key) @trusted nothrow
+{
+    try
+        return gScrollOffsets.get(key, 0f);
+    catch (Exception)
+        return 0;
+}
+
+void setScrollOffset(string key, float v) @trusted nothrow
+{
+    try
+        gScrollOffsets[key] = v < 0 ? 0 : v;
+    catch (Exception)
+    {
+    }
+}
+
+void resetScroll(string key) @trusted nothrow
+{
+    setScrollOffset(key, 0);
+}
+
+/// Keep `w` auto-sized (skip the intrinsic fix-up pass for this node).
+Widget keepAuto(Widget w) @trusted nothrow
+{
+    try
+        gKeepAuto[w.id.index] = true;
+    catch (Exception)
+    {
+    }
+    return w;
+}
+
+// ---------------------------------------------------------------------------
+// Layout fix-up
+// ---------------------------------------------------------------------------
+
+private struct Sz
+{
+    float w = 0;
+    float h = 0;
+}
+
+private bool isStackKind(NodeKind k) @safe @nogc pure nothrow
+{
+    return k == NodeKind.VStack || k == NodeKind.HStack || k == NodeKind.Container;
+}
+
+private bool isVerticalKind(NodeKind k) @safe @nogc pure nothrow
+{
+    return k == NodeKind.VStack || k == NodeKind.Container || k == NodeKind.ScrollView
+        || k == NodeKind.Canvas || k == NodeKind.Custom;
+}
+
+/// Give auto-sized stacks their intrinsic size so dew stacks them correctly.
+void fixIntrinsicSizes(ref NodeStore store, NodeId root) @trusted
+{
+    if (!root.valid)
+        return;
+    fixNode(store, root, NodeKind.Container, false, true);
+}
+
+private Sz fixNode(ref NodeStore s, NodeId id, NodeKind parentKind, bool parentStretch, bool isRoot) @trusted
+{
+    ref Node n = s[id];
+    float sumW = 0, sumH = 0, maxW = 0, maxH = 0;
+    size_t count;
+    for (auto c = n.firstChild; c.valid && count < 128; c = s[c].nextSibling)
+    {
+        const cs = fixNode(s, c, n.kind, n.alignItems == AlignItems.Stretch, false);
+        sumW += cs.w;
+        sumH += cs.h;
+        maxW = max(maxW, cs.w);
+        maxH = max(maxH, cs.h);
+        count++;
+    }
+    const gaps = count > 1 ? n.spacing * (count - 1) : 0;
+    Sz r;
+    final switch (n.kind)
+    {
+    case NodeKind.Text:
+    case NodeKind.Button:
+    case NodeKind.TextField:
+    case NodeKind.CheckBox:
+        {
+            auto label = n.text.length ? n.text : n.placeholder;
+            r.w = textMeasure(label, n.fontSize, n.bold) + n.padding * 2;
+            if (n.kind == NodeKind.Button || n.kind == NodeKind.TextField)
+                r.w += 16;
+            if (n.kind == NodeKind.CheckBox)
+                r.w += n.fontSize + 8;
+            if (n.kind == NodeKind.TextField && n.multiline)
+            {
+                size_t lines = 1;
+                foreach (ch; n.text)
+                    if (ch == '\n')
+                        lines++;
+                if (!n.text.length)
+                    lines = 3;
+                r.h = lines * n.fontSize * 1.35f + n.padding * 2;
+            }
+            else
+                r.h = n.fontSize * (n.bold ? 1.4f : 1.25f) + n.padding * 2;
+        }
+        break;
+    case NodeKind.Spacer:
+        break;
+    case NodeKind.MeshView:
+        r.w = 160;
+        r.h = 120;
+        break;
+    case NodeKind.HStack:
+        r.w = sumW + gaps + n.padding * 2;
+        r.h = maxH + n.padding * 2;
+        break;
+    case NodeKind.VStack:
+    case NodeKind.Container:
+    case NodeKind.ScrollView:
+    case NodeKind.Canvas:
+    case NodeKind.Custom:
+        r.w = maxW + n.padding * 2;
+        r.h = sumH + gaps + n.padding * 2;
+        if (n.kind == NodeKind.ScrollView)
+            r.h = 0; // viewport, sized by its parent
+        break;
+    }
+
+    if (n.width.kind == Length.Kind.Px)
+        r.w = n.width.value;
+    if (n.height.kind == Length.Kind.Px)
+        r.h = n.height.value;
+
+    if (!isRoot && isStackKind(n.kind) && (id.index !in gKeepAuto))
+    {
+        const parentVertical = isVerticalKind(parentKind);
+        if (n.height.kind == Length.Kind.Auto
+            && !(n.flexGrow > 0 && parentVertical)
+            && !(parentKind == NodeKind.HStack && parentStretch))
+            n.height = Length.px(r.h);
+        if (n.width.kind == Length.Kind.Auto && parentKind == NodeKind.HStack && n.flexGrow <= 0)
+            n.width = Length.px(r.w);
+    }
+    return r;
+}
+
+// ---------------------------------------------------------------------------
+// Composition helpers
+// ---------------------------------------------------------------------------
+
+/// Vertical stack that stretches children to full width.
+Widget Col(Widget[] kids...) @safe
+{
+    return VStack(kids).spacing(8).alignItems(AlignItems.Stretch).width(Length.percent(100));
+}
+
+/// Horizontal row of controls, vertically centred.
+Widget Row(Widget[] kids...) @safe
+{
+    return HStack(kids).spacing(8).alignItems(AlignItems.Center);
+}
+
+/// Full-width row (spacers work inside).
+Widget WideRow(Widget[] kids...) @safe
+{
+    return HStack(kids).spacing(8).alignItems(AlignItems.Center).width(Length.percent(100));
+}
+
+/// Column that splits >128 children into nested groups (dew per-node child cap).
+Widget LongCol(Widget[] kids, float spacing = 6) @safe
+{
+    enum chunk = 100;
+    if (kids.length <= chunk)
+        return VStack(kids).spacing(spacing).alignItems(AlignItems.Stretch).width(Length.percent(100));
+    Widget[] groups;
+    for (size_t i = 0; i < kids.length; i += chunk)
+    {
+        const end = min(kids.length, i + chunk);
+        groups ~= VStack(kids[i .. end]).spacing(spacing).alignItems(AlignItems.Stretch)
+            .width(Length.percent(100));
+    }
+    return LongCol(groups, spacing);
+}
+
+/// Button with a click handler (secondary variant by default).
+Widget Btn(const(char)[] label, ClickHandler onClick, ButtonVariant v = ButtonVariant.secondary,
+    bool disabled = false) @safe
+{
+    return StyledButton(label, v, onClick, disabled);
+}
+
+Widget PrimaryBtn(const(char)[] label, ClickHandler onClick, bool disabled = false) @safe
+{
+    return StyledButton(label, ButtonVariant.accent, onClick, disabled);
+}
+
+Widget LinkBtn(const(char)[] label, ClickHandler onClick) @safe
+{
+    return StyledButton(label, ButtonVariant.plain, onClick);
+}
+
+/// Wrap `text` to `width` logical px using the host text measure.
+string[] wrapText(const(char)[] text, float width, float fontSize = 13, bool bold = false) @trusted
+{
+    string[] lines;
+    foreach (para; text.idup.splitLines())
+    {
+        if (para.strip.length == 0)
+        {
+            lines ~= "";
+            continue;
+        }
+        string cur;
+        foreach (word; para.split(' '))
+        {
+            const candidate = cur.length ? cur ~ " " ~ word : word;
+            if (cur.length && textMeasure(candidate, fontSize, bold) > width)
+            {
+                lines ~= cur;
+                cur = word;
+            }
+            else
+                cur = candidate;
+        }
+        lines ~= cur;
+    }
+    if (!lines.length)
+        lines ~= "";
+    return lines;
+}
+
+private float styleFontSize(LabelStyle style) @safe @nogc pure nothrow
+{
+    final switch (style)
+    {
+    case LabelStyle.largeTitle:
+        return 24;
+    case LabelStyle.title1:
+        return 20;
+    case LabelStyle.title2:
+        return 16;
+    case LabelStyle.title3:
+        return 14;
+    case LabelStyle.headline:
+    case LabelStyle.body:
+        return 13;
+    case LabelStyle.secondary:
+        return 12;
+    case LabelStyle.tertiary:
+        return 11;
+    case LabelStyle.caption:
+        return 10;
+    }
+}
+
+private bool styleBold(LabelStyle style) @safe @nogc pure nothrow
+{
+    return style == LabelStyle.largeTitle || style == LabelStyle.title1 || style == LabelStyle.title2
+        || style == LabelStyle.title3 || style == LabelStyle.headline;
+}
+
+/// Wrapped paragraph (one `Label` per visual line).
+Widget Para(const(char)[] text, LabelStyle style = LabelStyle.body, float width = 0) @trusted
+{
+    const w = width > 0 ? width : contentWidth();
+    auto lines = wrapText(text, w, styleFontSize(style), styleBold(style));
+    Widget[] rows;
+    foreach (l; lines)
+        rows ~= Label(l.length ? l : " ", style);
+    if (rows.length == 1)
+        return rows[0];
+    return LongCol(rows, 2);
+}
+
+/// Muted wrapped paragraph.
+Widget Muted(const(char)[] text, float width = 0) @trusted
+{
+    return Para(text, LabelStyle.secondary, width);
+}
+
+/// Page title + optional lede.
+Widget PageHeader(const(char)[] title, const(char)[] lede = null) @trusted
+{
+    if (!lede.length)
+        return Label(title, LabelStyle.title1);
+    return Col(Label(title, LabelStyle.title1), Muted(lede)).spacing(4);
+}
+
+/// `Label: value` row.
+Widget KeyValue(const(char)[] key, const(char)[] value) @trusted
+{
+    return Row(Label(key, LabelStyle.headline), Label(value.length ? value : "—", LabelStyle.body));
+}
+
+/// Card with a header and wrapped body text.
+Widget InfoCard(const(char)[] title, const(char)[] body, Widget[] actions...) @trusted
+{
+    Widget[] kids = [Label(title, LabelStyle.title3)];
+    if (body.length)
+        kids ~= Muted(body, contentWidth() - 40);
+    if (actions.length)
+        kids ~= Row(actions);
+    return Card(kids);
+}
+
+/// Read-only monospace-ish block of text (one row per line, capped).
+Widget CodeBlock(const(char)[] text, size_t maxLines = 400) @trusted
+{
+    Widget[] rows;
+    size_t n;
+    foreach (line; text.idup.splitLines())
+    {
+        if (n++ >= maxLines)
+        {
+            rows ~= Label("…", LabelStyle.tertiary);
+            break;
+        }
+        rows ~= Text(line.length ? line : " ").fontSize(12);
+    }
+    if (!rows.length)
+        rows ~= Label("(empty)", LabelStyle.tertiary);
+    return hintSurface(LongCol(rows, 1).padding(8), SurfaceRole.muted, true);
+}
+
+/// Wheel-scrollable region that fills the remaining height of its parent.
+Widget ScrollArea_(string key, Widget content) @trusted
+{
+    auto sv = ScrollView(content)
+        .scrollOffset(0, scrollOffset(key))
+        .clipContent(true)
+        .flexGrow(1)
+        .width(Length.percent(100))
+        .alignItems(AlignItems.Stretch);
+    gScrollAreas ~= ScrollArea(key, sv.id);
+    return sv;
+}
+
+/// Fixed-height wheel-scrollable region (for side lists inside a page).
+Widget ScrollBox(string key, float height, Widget content) @trusted
+{
+    auto sv = ScrollView(content)
+        .scrollOffset(0, scrollOffset(key))
+        .clipContent(true)
+        .height(height)
+        .width(Length.percent(100))
+        .alignItems(AlignItems.Stretch);
+    gScrollAreas ~= ScrollArea(key, sv.id);
+    return sv;
+}
+
+/// Scroll the innermost registered area under (x, y). Returns true when consumed.
+bool wheelScroll(ref NodeStore store, float x, float y, float deltaY) @trusted
+{
+    ScrollArea best;
+    float bestArea = float.max;
+    foreach (a; gScrollAreas)
+    {
+        if (!a.id.valid || a.id.index >= store.length)
+            continue;
+        ref Node n = store[a.id];
+        if (x < n.x || y < n.y || x > n.x + n.w || y > n.y + n.h)
+            continue;
+        const area = n.w * n.h;
+        if (area < bestArea)
+        {
+            bestArea = area;
+            best = a;
+        }
+    }
+    if (!best.id.valid)
+        return false;
+    ref Node sv = store[best.id];
+    const cur = scrollOffset(best.key);
+    const maxOff = max(0f, contentExtent(store, best.id) - sv.h);
+    float next = cur + deltaY;
+    if (next < 0)
+        next = 0;
+    if (next > maxOff)
+        next = maxOff;
+    if (next == cur)
+        return false;
+    setScrollOffset(best.key, next);
+    return true;
+}
+
+/// Clamp every registered scroll area's offset to its laid-out content (callers may
+/// request "scroll to end" with a huge offset). Returns true when a node changed and
+/// the tree needs another layout pass.
+bool clampScrollAreas(ref NodeStore store) @trusted
+{
+    bool changed;
+    foreach (a; gScrollAreas)
+    {
+        if (!a.id.valid || a.id.index >= store.length)
+            continue;
+        ref Node sv = store[a.id];
+        const maxOff = max(0f, contentExtent(store, a.id) - sv.h);
+        if (sv.scrollY > maxOff)
+        {
+            sv.scrollY = maxOff;
+            setScrollOffset(a.key, maxOff);
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+/// Content height of a scroll view (unscrolled), from laid-out children.
+float contentExtent(ref NodeStore store, NodeId id) @trusted
+{
+    ref Node sv = store[id];
+    float bottom = sv.y;
+    for (auto c = sv.firstChild; c.valid; c = store[c].nextSibling)
+        bottom = max(bottom, store[c].y + store[c].h);
+    return bottom + sv.scrollY - sv.y + sv.padding;
+}
+
+/// Thumb rectangles (logical px) for every scroll area that overflows.
+struct ThumbRect
+{
+    float x, y, w, h;
+}
+
+ThumbRect[] scrollThumbs(ref NodeStore store) @trusted
+{
+    ThumbRect[] r;
+    foreach (a; gScrollAreas)
+    {
+        if (!a.id.valid || a.id.index >= store.length)
+            continue;
+        ref Node n = store[a.id];
+        const total = contentExtent(store, a.id);
+        if (total <= n.h + 1 || n.h <= 0)
+            continue;
+        const frac = n.h / total;
+        const th = max(24f, n.h * frac);
+        const off = scrollOffset(a.key);
+        const ty = n.y + (n.h - th) * (off / (total - n.h));
+        r ~= ThumbRect(n.x + n.w - 6, ty, 4, th);
+    }
+    return r;
+}
+
+// ---------------------------------------------------------------------------
+// Inputs and rows
+// ---------------------------------------------------------------------------
+
+/// Single-line text field bound to a `State!string` (pointer keeps it stable).
+/// `onEnter` runs when Enter is pressed while focused.
+Widget Field(State!string* text, const(char)[] placeholder = "", void delegate() @safe onEnter = null) @trusted
+{
+    return TextField(text.value)
+        .placeholder(placeholder)
+        .width(Length.percent(100))
+        .height(32)
+        .focusable()
+        .onKey((KeyEvent ev) @trusted {
+            if (ev.phase != KeyPhase.Down)
+                return;
+            if (ev.key == "Enter")
+            {
+                if (onEnter !is null)
+                    onEnter();
+                return;
+            }
+            if (ev.key == "Backspace")
+            {
+                auto v = text.value;
+                if (v.length)
+                {
+                    size_t cut = v.length - 1;
+                    while (cut > 0 && (v[cut] & 0xC0) == 0x80)
+                        cut--;
+                    *text = v[0 .. cut];
+                }
+                return;
+            }
+            if (ev.key.length >= 1 && ev.key.length <= 4 && !ev.ctrl && !ev.alt && !ev.meta
+                && !(ev.key.length > 1 && (cast(ubyte) ev.key[0]) < 0x80))
+                *text = text.value ~ ev.key;
+        });
+}
+
+/// Multi-line text editor bound to a `State!string`.
+Widget MultiField(State!string* text, float height = 160, const(char)[] placeholder = "") @trusted
+{
+    return TextField(text.value)
+        .placeholder(placeholder)
+        .multiline(true)
+        .width(Length.percent(100))
+        .height(height)
+        .focusable()
+        .onKey((KeyEvent ev) @trusted {
+            if (ev.phase != KeyPhase.Down)
+                return;
+            if (ev.key == "Enter")
+            {
+                *text = text.value ~ "\n";
+                return;
+            }
+            if (ev.key == "Backspace")
+            {
+                auto v = text.value;
+                if (v.length)
+                {
+                    size_t cut = v.length - 1;
+                    while (cut > 0 && (v[cut] & 0xC0) == 0x80)
+                        cut--;
+                    *text = v[0 .. cut];
+                }
+                return;
+            }
+            if (ev.key.length >= 1 && ev.key.length <= 4 && !ev.ctrl && !ev.alt && !ev.meta
+                && !(ev.key.length > 1 && (cast(ubyte) ev.key[0]) < 0x80))
+                *text = text.value ~ ev.key;
+        });
+}
+
+/// Clickable list row with arbitrary content.
+Widget ClickRow(Widget content, bool selected, ClickHandler onClick) @trusted
+{
+    auto row = HStack(content).padding(6).spacing(8).alignItems(AlignItems.Center)
+        .width(Length.percent(100)).focusable().onClick(onClick);
+    return hintSurface(row, selected ? SurfaceRole.listRowSelected : SurfaceRole.listRow, false, 6);
+}
+
+/// Simple text row (selectable).
+Widget TextRow(const(char)[] text, bool selected, ClickHandler onClick, LabelStyle style = LabelStyle.body) @trusted
+{
+    return ClickRow(Label(text, style), selected, onClick);
+}
+
+/// Toggle row (checkbox + label) bound to a plain bool via handler.
+Widget Toggle(const(char)[] label, bool on, void delegate(bool) @safe onChange) @trusted
+{
+    return CheckBox(label, on).onClick(() @safe { onChange(!on); });
+}
+
+/// Choice chips (segmented-like buttons) wrapped to the content width; `onPick(i)`.
+Widget Chips(const(char)[][] options, size_t selected, void delegate(size_t) @safe onPick, float maxWidth = 0) @trusted
+{
+    const limit = maxWidth > 0 ? maxWidth : contentWidth() - 24;
+    Widget[] rows;
+    Widget[] cur;
+    float used = 0;
+    foreach (i, o; options)
+    {
+        const idx = i;
+        const w = textMeasure(o, 13, false) + 12 + 16;
+        if (cur.length && used + w > limit)
+        {
+            rows ~= HStack(cur).spacing(6).alignItems(AlignItems.Center);
+            cur = null;
+            used = 0;
+        }
+        cur ~= StyledButton(o, i == selected ? ButtonVariant.accent : ButtonVariant.bordered,
+            () @safe { onPick(idx); });
+        used += w + 6;
+    }
+    if (cur.length)
+        rows ~= HStack(cur).spacing(6).alignItems(AlignItems.Center);
+    if (rows.length == 1)
+        return rows[0];
+    return VStack(rows).spacing(6).alignItems(AlignItems.Start);
+}
+
+/// Button row wrapped to the content width (labels estimated via text measure).
+Widget ButtonWrap(Widget[] buttons, const(char)[][] labels, float maxWidth = 0) @trusted
+{
+    const limit = maxWidth > 0 ? maxWidth : contentWidth() - 24;
+    Widget[] rows;
+    Widget[] cur;
+    float used = 0;
+    foreach (i, b; buttons)
+    {
+        const w = (i < labels.length ? textMeasure(labels[i], 13, false) : 80) + 12 + 16;
+        if (cur.length && used + w > limit)
+        {
+            rows ~= HStack(cur).spacing(6).alignItems(AlignItems.Center);
+            cur = null;
+            used = 0;
+        }
+        cur ~= b;
+        used += w + 6;
+    }
+    if (cur.length)
+        rows ~= HStack(cur).spacing(6).alignItems(AlignItems.Center);
+    if (!rows.length)
+        return Container().height(0);
+    if (rows.length == 1)
+        return rows[0];
+    return VStack(rows).spacing(6).alignItems(AlignItems.Start);
+}
+
+/// Labelled action button spec for `Actions`.
+struct Act
+{
+    string label;
+    ClickHandler onClick;
+    ButtonVariant variant = ButtonVariant.secondary;
+    bool disabled;
+}
+
+/// Row of buttons that wraps to the content width.
+Widget Actions(Act[] acts...) @trusted
+{
+    Widget[] bs;
+    const(char)[][] ls;
+    foreach (a; acts)
+    {
+        bs ~= StyledButton(a.label, a.variant, a.onClick, a.disabled);
+        ls ~= a.label;
+    }
+    return ButtonWrap(bs, ls);
+}

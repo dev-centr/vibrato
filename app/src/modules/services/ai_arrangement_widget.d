@@ -1,7 +1,9 @@
 module modules.services.ai_arrangement_widget;
 
-import dlangui;
-import dlangui.dialogs.dialog : Dialog, DialogFlag;
+import dui;
+import ui.kit;
+import ui.context;
+import ui.modal;
 import modules.infra.logging : logInfo;
 import modules.infra.ui : openUrlInBrowser;
 import modules.services.ai_stack_loader : loadAIStackDomainPack;
@@ -9,330 +11,224 @@ import modules.services.ai_stack_model;
 import modules.services.ai_stack_state;
 import modules.services.topology_canvas_widget;
 import std.conv : to;
-import std.string : strip;
 
-/// Arrangement tab: topology canvas + layout recipes + guided add.
-class AIArrangementWidget : VerticalLayout
+/// Arrangement tab: layer spine + layout recipes + guided add.
+final class AIArrangementPanel
 {
-    Window _parentWindow;
-    AIStackDomainPack _pack;
-    AIStackTopologyState _state;
-    TopologyCanvasWidget _canvas;
-    TextWidget _status;
-    TextWidget _inspector;
-    ComboBox _recipeCombo;
-    AIStackLayoutRecipe[] _recipes;
+    AIStackDomainPack pack;
+    AIStackTopologyState state;
+    AIStackLayoutRecipe[] recipes;
+    State!size_t recipeIndex;
+    State!bool recipeOpen;
+    string selectedNodeId;
+    string inspector = "Blank map: use Add an AI tool… or click + Add on a layer.\n\nOrthogonal follow-ons (Providers / MCP / Skills) stay on the other tabs.";
+    string status;
 
-    this(Window parentWindow)
+    this()
     {
-        super("aiArrangement");
-        _parentWindow = parentWindow;
-        layoutWidth(FILL_PARENT).layoutHeight(FILL_PARENT).padding(8);
-
-        _pack = loadAIStackDomainPack();
-        _state = loadTopologyState();
-        ensureHumanShell(_state, _pack.humanShellProduct);
-        saveTopologyState(_state);
-
-        auto heading = new TextWidget(null, to!dstring(_pack.canvasLabel.length ? _pack.canvasLabel : "AI stack"));
-        heading.fontSize(15).fontWeight(700).margins(Rect(0, 0, 0, 4));
-        addChild(heading);
-
-        auto charter = new TextWidget(null, to!dstring(_pack.charter));
-        charter.textColor(0xAAAAAA).fontSize(9).margins(Rect(0, 0, 0, 8));
-        addChild(charter);
-
-        auto toolbar = new HorizontalLayout();
-        toolbar.layoutWidth(FILL_PARENT).margins(Rect(0, 0, 0, 8));
-
-        auto addBtn = new Button(null, to!dstring(_pack.guidedAddLabel.length ? _pack.guidedAddLabel : "Add an AI tool…"));
-        addBtn.click = delegate(Widget w) {
-            openGuidedAdd("");
-            return true;
-        };
-        toolbar.addChild(addBtn);
-
-        toolbar.addChild(new TextWidget(null, "  Layout: "d).textColor(0xAAAAAA));
-
-        _recipes = _pack.layoutRecipes;
-        dstring[] recipeLabels;
-        foreach (r; _recipes)
-            recipeLabels ~= to!dstring(r.title.length ? r.title : r.id);
-        _recipeCombo = new ComboBox("layoutRecipe", recipeLabels);
-        _recipeCombo.layoutWidth(280);
-        if (_state.layoutRecipeId.length > 0)
-        {
-            foreach (i, r; _recipes)
-                if (r.id == _state.layoutRecipeId)
-                {
-                    _recipeCombo.selectedItemIndex = cast(int)i;
-                    break;
-                }
-        }
-        _recipeCombo.itemClick = delegate(Widget source, int itemIndex) {
-            if (itemIndex < 0 || itemIndex >= cast(int)_recipes.length)
-                return true;
-            applyLayoutRecipeSoft(_state, _recipes[itemIndex].id, _pack.humanShellProduct);
-            saveTopologyState(_state);
-            refreshCanvas();
-            updateInspectorRecipe(_recipes[itemIndex]);
-            return true;
-        };
-        toolbar.addChild(_recipeCombo);
-
-        auto applyBtn = new Button(null, "Apply layout"d);
-        applyBtn.click = delegate(Widget w) {
-            int idx = _recipeCombo.selectedItemIndex;
-            if (idx >= 0 && idx < cast(int)_recipes.length)
-            {
-                applyLayoutRecipeSoft(_state, _recipes[idx].id, _pack.humanShellProduct);
-                saveTopologyState(_state);
-                refreshCanvas();
-                updateInspectorRecipe(_recipes[idx]);
-            }
-            return true;
-        };
-        toolbar.addChild(applyBtn);
-
-        auto saveBtn = new Button(null, "Save map"d);
-        saveBtn.click = delegate(Widget w) {
-            saveTopologyState(_state);
-            if (_parentWindow)
-                _parentWindow.showMessageBox(UIString.fromRaw("AI stack"d), UIString.fromRaw("Saved topology map."d));
-            return true;
-        };
-        toolbar.addChild(saveBtn);
-
-        addChild(toolbar);
-
-        _status = new TextWidget(null, ""d);
-        _status.textColor(0x88CC88).fontSize(9).margins(Rect(0, 0, 0, 6));
-        addChild(_status);
-        updateStatus();
-
-        auto split = new HorizontalLayout();
-        split.layoutWidth(FILL_PARENT).layoutHeight(FILL_PARENT);
-
-        _canvas = new TopologyCanvasWidget();
-        _canvas.layoutWidth(FILL_PARENT).layoutHeight(FILL_PARENT).minHeight(320);
-        _canvas.onHit = &onCanvasHit;
-        refreshCanvas();
-        split.addChild(_canvas);
-
-        auto side = new VerticalLayout();
-        side.layoutWidth(280).minWidth(240).layoutHeight(FILL_PARENT).padding(8).backgroundColor(0x222222);
-        side.addChild(new TextWidget(null, "Inspector"d).fontWeight(700).margins(Rect(0, 0, 0, 6)));
-        _inspector = new TextWidget(null,
-            "Blank map: use Add an AI tool… or click + Add on a layer.\n\nOrthogonal follow-ons (Providers / MCP / Skills) stay on the other tabs."d);
-        _inspector.textColor(0xCCCCCC).fontSize(9);
-        side.addChild(_inspector);
-
-        auto removeBtn = new Button(null, "Remove selected node"d);
-        removeBtn.click = delegate(Widget w) {
-            auto sel = _canvas.selectedNodeId;
-            if (sel.length > 0)
-            {
-                removeNode(_state, sel);
-                ensureHumanShell(_state, _pack.humanShellProduct);
-                saveTopologyState(_state);
-                refreshCanvas();
-                _inspector.text = "Node removed."d;
-            }
-            return true;
-        };
-        side.addChild(removeBtn);
-
-        auto mcpHint = new Button(null, "Open Providers / MCP / Skills →"d);
-        mcpHint.click = delegate(Widget w) {
-            _inspector.text =
-                "Use the Providers, MCP Setup, and Skills tabs for orthogonal config. Those are not layer rungs on this spine."d;
-            return true;
-        };
-        side.addChild(mcpHint);
-
-        split.addChild(side);
-        addChild(split);
-
-        // First-run nudge
-        if (_state.nodes.length <= 1)
-            _status.text = "Map is nearly empty — Add an AI tool… walks the layer spine (first-run guided add)."d;
+        pack = loadAIStackDomainPack();
+        state = loadTopologyState();
+        ensureHumanShell(state, pack.humanShellProduct);
+        saveTopologyState(state);
+        recipes = pack.layoutRecipes;
+        foreach (i, r; recipes)
+            if (r.id == state.layoutRecipeId)
+                recipeIndex = i;
+        if (state.nodes.length <= 1)
+            status = "Map is nearly empty — Add an AI tool… walks the layer spine (first-run guided add).";
     }
 
-    private void updateStatus()
+    private string statusLine()
     {
-        string msg = "Pack " ~ _pack.id ~ " v" ~ _pack.version_ ~ " · " ~ to!string(_state.nodes.length) ~ " nodes";
-        if (_state.layoutRecipeId.length)
-            msg ~= " · layout " ~ _state.layoutRecipeId;
-        _status.text = to!dstring(msg);
+        string msg = "Pack " ~ pack.id ~ " v" ~ pack.version_ ~ " · " ~ to!string(state.nodes.length) ~ " nodes";
+        if (state.layoutRecipeId.length)
+            msg ~= " · layout " ~ state.layoutRecipeId;
+        return msg;
     }
 
-    private void refreshCanvas()
+    private void applyRecipe()
     {
-        _canvas.setData(_pack, _state);
-        updateStatus();
+        if (recipeIndex.value >= recipes.length)
+            return;
+        auto r = recipes[recipeIndex.value];
+        applyLayoutRecipeSoft(state, r.id, pack.humanShellProduct);
+        saveTopologyState(state);
+        inspector = r.title ~ "\n\n" ~ r.fit ~ (r.avoidWhen.length ? "\n\nAvoid when: " ~ r.avoidWhen : "");
+        uiRebuild();
     }
 
-    private void updateInspectorRecipe(AIStackLayoutRecipe recipe)
-    {
-        string text = recipe.title ~ "\n\n" ~ recipe.fit;
-        if (recipe.avoidWhen.length)
-            text ~= "\n\nAvoid when: " ~ recipe.avoidWhen;
-        _inspector.text = to!dstring(text);
-    }
-
-    private void onCanvasHit(CanvasHit hit)
+    private void onHit(CanvasHit hit)
     {
         if (hit.kind == CanvasHit.Kind.vacancy)
         {
             openGuidedAdd(hit.roleId);
             return;
         }
-        if (hit.kind == CanvasHit.Kind.node)
+        if (hit.kind != CanvasHit.Kind.node)
+            return;
+        selectedNodeId = hit.nodeId;
+        foreach (n; state.nodes)
         {
-            foreach (n; _state.nodes)
+            if (n.id != hit.nodeId)
+                continue;
+            string text = n.label ~ "\nrole: " ~ n.roleId ~ "\nproduct: " ~ n.productId;
+            auto prod = findProduct(pack, n.productId);
+            if (prod !is null)
             {
-                if (n.id != hit.nodeId)
-                    continue;
-                string text = n.label ~ "\nrole: " ~ n.roleId ~ "\nproduct: " ~ n.productId;
-                auto prod = findProduct(_pack, n.productId);
-                if (prod !is null)
-                {
-                    if (prod.notes.length)
-                        text ~= "\n\n" ~ prod.notes;
-                    if (prod.homepage.length)
-                        text ~= "\n\n" ~ prod.homepage;
-                }
-                if (n.roleId == "human-shell")
-                    text ~= "\n\nThis is DevCentr’s env-aware ops shell — independent of agent-manager PTYs.";
-                _inspector.text = to!dstring(text);
-                return;
+                if (prod.notes.length)
+                    text ~= "\n\n" ~ prod.notes;
+                if (prod.homepage.length)
+                    text ~= "\n\n" ~ prod.homepage;
             }
+            if (n.roleId == "human-shell")
+                text ~= "\n\nThis is DevCentr’s env-aware ops shell — independent of agent-manager PTYs.";
+            inspector = text;
         }
+        uiRebuild();
     }
 
-    private void openGuidedAdd(string roleFilter)
+    Widget build() @trusted
+    {
+        const(char)[][] recipeLabels;
+        foreach (r; recipes)
+            recipeLabels ~= r.title.length ? r.title : r.id;
+        Widget[] toolbar = [PrimaryBtn(pack.guidedAddLabel.length ? pack.guidedAddLabel : "Add an AI tool…",
+            () @trusted { openGuidedAdd(""); })];
+        if (recipes.length)
+        {
+            toolbar ~= ComboBox(recipeLabels, recipeIndex, recipeOpen, "Layout").width(280);
+            toolbar ~= Btn("Apply layout", () @trusted { applyRecipe(); });
+        }
+        toolbar ~= Btn("Save map", () @trusted {
+            saveTopologyState(state);
+            uiMessage("AI stack", "Saved topology map.");
+        });
+
+        auto spine = TopologySpine(pack, state, selectedNodeId, (CanvasHit h) @trusted { onHit(h); });
+        auto side = Card(Label("Inspector", LabelStyle.headline), Para(inspector, LabelStyle.body, 260),
+            Btn("Remove selected node", () @trusted {
+                if (!selectedNodeId.length)
+                    return;
+                removeNode(state, selectedNodeId);
+                ensureHumanShell(state, pack.humanShellProduct);
+                saveTopologyState(state);
+                selectedNodeId = null;
+                inspector = "Node removed.";
+                uiRebuild();
+            }, ButtonVariant.destructive, selectedNodeId.length == 0),
+            Muted("Use the Providers, MCP Setup, and Skills tabs for orthogonal config. Those are not layer rungs on this spine.", 260));
+
+        Widget[] k = [
+            Label(pack.canvasLabel.length ? pack.canvasLabel : "AI stack", LabelStyle.title3),
+            Para(pack.charter, LabelStyle.secondary),
+            Row(toolbar),
+            Label(status.length ? status : statusLine(), LabelStyle.caption),
+        ];
+        if (contentWidth() >= 1000)
+            k ~= HStack(VStack(spine).flexGrow(1).alignItems(AlignItems.Stretch), VStack(side).width(300).alignItems(AlignItems.Stretch))
+                .spacing(12).alignItems(AlignItems.Start).width(Length.percent(100));
+        else
+            k ~= [spine, side];
+        return Col(k).spacing(10);
+    }
+
+    void openGuidedAdd(string roleFilter)
     {
         logInfo("Opening AI guided add" ~ (roleFilter.length ? " for role " ~ roleFilter : " (full spine)"));
-        auto dlg = new Dialog(UIString.fromRaw("Add an AI tool"d), _parentWindow,
-            DialogFlag.Popup | DialogFlag.Resizable);
-        dlg.minWidth(520).minHeight(480);
+        pushModal(new GuidedAddModal(this, roleFilter));
+    }
 
-        auto content = new VerticalLayout();
-        content.layoutWidth(FILL_PARENT).layoutHeight(FILL_PARENT).padding(12);
+    private void added(string rid, AIStackCatalogProduct prod, bool keepAlternative)
+    {
+        bool multi = keepAlternative || (rid != "env-host" && rid != "human-shell");
+        auto role = findRole(pack, rid);
+        if (role !is null && role.cardinality == "1")
+            multi = false;
+        addOrReplaceProduct(state, rid, prod.id, prod.displayName, multi);
+        ensureHumanShell(state, pack.humanShellProduct);
+        saveTopologyState(state);
+        status = null;
+        inspector = "Added " ~ prod.displayName ~ " to " ~ rid;
+    }
+}
 
-        auto roles = sortedRoles(_pack.roles);
-        string[] roleIds;
-        dstring[] roleLabels;
-        int initialRole = 0;
-        foreach (i, r; roles)
+private final class GuidedAddModal : Modal
+{
+    AIArrangementPanel panel;
+    string[] roleIds;
+    const(char)[][] roleLabels;
+    State!size_t roleIndex;
+    State!bool roleOpen;
+    size_t lastRole = size_t.max;
+    AIStackCatalogProduct[] products;
+    int product = -1;
+    bool keepAlternative;
+
+    this(AIArrangementPanel panel, string roleFilter)
+    {
+        super("Add an AI tool");
+        this.panel = panel;
+        foreach (r; sortedRoles(panel.pack.roles))
         {
             if (r.id == "human-shell" && roleFilter.length == 0)
                 continue; // auto-managed unless vacancy targeted
             roleIds ~= r.id;
-            roleLabels ~= to!dstring(r.title ~ " — " ~ r.memoryBin);
+            roleLabels ~= r.title ~ " — " ~ r.memoryBin;
             if (roleFilter.length && r.id == roleFilter)
-                initialRole = cast(int)roleIds.length - 1;
+                roleIndex = roleIds.length - 1;
         }
         if (roleFilter == "human-shell")
         {
             roleIds = ["human-shell"];
-            roleLabels = ["Human ops shell"d];
-            initialRole = 0;
+            roleLabels = ["Human ops shell"];
+            roleIndex = 0;
         }
+        keepAlternative = roleFilter.length > 0;
+    }
 
-        content.addChild(new TextWidget(null, "Layer (memory bin)"d).fontWeight(700));
-        auto roleCombo = new ComboBox("guidedRole", roleLabels);
-        roleCombo.layoutWidth(FILL_PARENT);
-        if (initialRole >= 0 && initialRole < cast(int)roleIds.length)
-            roleCombo.selectedItemIndex = initialRole;
-        content.addChild(roleCombo);
+    override Widget[] actions() @trusted
+    {
+        return [PrimaryBtn("Add to map", () @trusted { add(); }, product < 0)];
+    }
 
-        content.addChild(new TextWidget(null, "Product"d).fontWeight(700).margins(Rect(0, 10, 0, 0)));
-        auto productList = new ListWidget();
-        productList.layoutWidth(FILL_PARENT).layoutHeight(FILL_PARENT).minHeight(220);
-        auto productAdapter = new StringListAdapter();
-        productList.ownAdapter = productAdapter;
-        content.addChild(productList);
-
-        AIStackCatalogProduct[] currentProducts;
-
-        void reloadProducts()
+    private void add()
+    {
+        if (roleIndex.value >= roleIds.length)
+            return;
+        if (product < 0 || product >= cast(int) products.length)
         {
-            productAdapter.clear();
-            currentProducts.length = 0;
-            int idx = roleCombo.selectedItemIndex;
-            if (idx < 0 || idx >= cast(int)roleIds.length)
-                return;
-            string rid = roleIds[idx];
-            currentProducts = productsForRole(_pack, rid);
-            foreach (p; currentProducts)
-            {
-                dstring line = to!dstring(p.displayName);
-                if (p.status.length)
-                    line ~= to!dstring(" (" ~ p.status ~ ")");
-                productAdapter.add(line);
-            }
+            uiMessage("Add an AI tool", "Select a product in the list.");
+            return;
         }
+        panel.added(roleIds[roleIndex.value], products[product], keepAlternative);
+        closeModal(this);
+    }
 
-        roleCombo.itemClick = delegate(Widget source, int itemIndex) {
-            reloadProducts();
-            return true;
-        };
-        reloadProducts();
-
-        auto allowMulti = new CheckBox(null, "Keep as alternative (do not replace existing in this layer)"d);
-        allowMulti.checked = roleFilter.length > 0;
-        content.addChild(allowMulti);
-
-        auto btns = new HorizontalLayout();
-        btns.layoutWidth(FILL_PARENT).margins(Rect(0, 12, 0, 0));
-        auto cancel = new Button(null, "Cancel"d);
-        cancel.click = delegate(Widget w) { dlg.close(null); return true; };
-        btns.addChild(cancel);
-
-        auto add = new Button(null, "Add to map"d);
-        add.click = delegate(Widget w) {
-            int ridx = roleCombo.selectedItemIndex;
-            int pidx = productList.selectedItemIndex;
-            if (ridx < 0 || ridx >= cast(int)roleIds.length)
-                return true;
-            if (pidx < 0 || pidx >= cast(int)currentProducts.length)
-            {
-                if (_parentWindow)
-                    _parentWindow.showMessageBox(UIString.fromRaw("Add an AI tool"d),
-                        UIString.fromRaw("Select a product in the list."d));
-                return true;
-            }
-            auto prod = currentProducts[pidx];
-            string rid = roleIds[ridx];
-            bool multi = allowMulti.checked || (rid != "env-host" && rid != "human-shell");
-            // cardinality 1 roles: never multi unless checkbox forced for alternatives on 0-n
-            auto role = findRole(_pack, rid);
-            if (role !is null && role.cardinality == "1")
-                multi = false;
-
-            addOrReplaceProduct(_state, rid, prod.id, prod.displayName, multi);
-            ensureHumanShell(_state, _pack.humanShellProduct);
-            saveTopologyState(_state);
-            refreshCanvas();
-            _inspector.text = to!dstring("Added " ~ prod.displayName ~ " to " ~ rid);
-            dlg.close(null);
-            return true;
-        };
-        btns.addChild(add);
-        content.addChild(btns);
-
-        // Optional: open homepage for selected
-        auto homeBtn = new Button(null, "Open selected homepage"d);
-        homeBtn.click = delegate(Widget w) {
-            int pidx = productList.selectedItemIndex;
-            if (pidx >= 0 && pidx < cast(int)currentProducts.length && currentProducts[pidx].homepage.length)
-                openUrlInBrowser(currentProducts[pidx].homepage);
-            return true;
-        };
-        content.addChild(homeBtn);
-
-        dlg.addChild(content);
-        dlg.show();
+    override Widget build() @trusted
+    {
+        if (roleIndex.value != lastRole)
+        {
+            lastRole = roleIndex.value;
+            product = -1;
+            products = roleIndex.value < roleIds.length ? productsForRole(panel.pack, roleIds[roleIndex.value]) : null;
+        }
+        Widget[] k = [formRow("Layer (memory bin)", ComboBox(roleLabels, roleIndex, roleOpen, "Layer")),
+            Label("Product", LabelStyle.headline)];
+        if (!products.length)
+            k ~= Muted("No catalog products for this layer.");
+        foreach (i, p; products)
+        {
+            const ii = cast(int) i;
+            k ~= TextRow(p.displayName ~ (p.status.length ? " (" ~ p.status ~ ")" : ""), ii == product,
+                () @trusted { product = ii; uiRebuild(); });
+        }
+        k ~= Toggle("Keep as alternative (do not replace existing in this layer)", keepAlternative,
+            (bool on) @trusted { keepAlternative = on; uiRebuild(); });
+        k ~= Row(PrimaryBtn("Add to map", () @trusted { add(); }, product < 0),
+            Btn("Open selected homepage", () @trusted {
+                if (product >= 0 && products[product].homepage.length)
+                    openUrlInBrowser(products[product].homepage);
+            }, ButtonVariant.plain, product < 0 || !products[product].homepage.length));
+        return LongCol(k, 6);
     }
 }

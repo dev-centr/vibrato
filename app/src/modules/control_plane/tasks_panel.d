@@ -1,6 +1,8 @@
 module modules.control_plane.tasks_panel;
 
-import dlangui;
+import dui;
+import ui.kit;
+import ui.context;
 import sdlang;
 import std.conv : to;
 import std.datetime.systime : SysTime;
@@ -12,148 +14,109 @@ import std.process : environment;
 Live task list for the `devcentr` dropin session.
 
 Agents write `tasks.sdl`. This panel reloads when the file's modification
-time changes. The path matches `dropin.session.tasksPath("devcentr")`.
+time changes (polled from the host tick while the page is visible). The path
+matches `dropin.session.tasksPath("devcentr")`.
 +/
-class TasksPanel : VerticalLayout
+class TasksPanel
 {
-    StringListAdapter adapter;
-    ListWidget list;
-    TextWidget pathLabel;
-    TextWidget detail;
     string path;
     SysTime seen;
     bool loaded;
-    ulong timerId;
     TaskRow[] rows;
+    string message;
+    string error;
+    size_t selected = size_t.max;
 
     this()
     {
-        super("tasksPanel");
-        layoutWidth(FILL_PARENT).layoutHeight(FILL_PARENT);
         path = devcentrTasksPath();
-
-        pathLabel = new TextWidget(null, to!dstring(path));
-        pathLabel.textColor = 0xAAAAAA;
-        pathLabel.fontSize = 10;
-        addChild(pathLabel);
-
-        auto note = new TextWidget(null,
-            "Agents write this file. The list reloads when the file changes."d);
-        note.textColor = 0xAAAAAA;
-        addChild(note);
-
-        list = new ListWidget("tasksList");
-        list.layoutWidth(FILL_PARENT).layoutHeight(FILL_PARENT);
-        adapter = new StringListAdapter();
-        list.adapter = adapter;
-        list.itemClick = delegate(Widget source, int itemIndex)
-        {
-            showDetail(itemIndex);
-            return true;
-        };
-        addChild(list);
-
-        detail = new TextWidget(null, ""d);
-        detail.layoutWidth(FILL_PARENT);
-        addChild(detail);
     }
 
     void start()
     {
         reload();
-        if (!timerId)
-            timerId = setTimer(400);
     }
 
-    override bool onTimer(ulong id)
+    /// Host tick: reload when the file changed.
+    void tick()
     {
-        if (id != timerId)
-            return super.onTimer(id);
-        reload();
-        return true;
+        if (reload())
+            uiRebuild();
     }
 
-    void reload()
+    /// Returns true when the visible state changed.
+    bool reload()
     {
-        pathLabel.text = to!dstring(path);
         if (!exists(path))
         {
             if (loaded && rows.length == 0 && seen == SysTime.init)
-                return;
+                return false;
             rows = [];
             seen = SysTime.init;
             loaded = true;
-            fill(["No tasks yet"d]);
-            detail.text = "Write a tasks { } document to this path. dropin tasks write sends it."d;
-            return;
+            error = null;
+            message = "Write a tasks { } document to this path. dropin tasks write sends it.";
+            return true;
         }
 
         SysTime stamp;
         try
             stamp = timeLastModified(path);
         catch (Exception)
-            return;
+            return false;
         if (loaded && stamp == seen)
-            return;
+            return false;
         seen = stamp;
         loaded = true;
 
-        string error;
         TaskRow[] parsed;
+        error = null;
         try
             parsed = readTaskFile(path);
         catch (Exception e)
             error = e.msg;
+        rows = error.length ? null : parsed;
+        message = rows.length ? null : (error.length ? null : "The file is empty.");
+        if (selected != size_t.max && selected >= rows.length)
+            selected = size_t.max;
+        return true;
+    }
 
+    Widget build() @trusted
+    {
+        Widget[] kids = [Label(path, LabelStyle.tertiary), Muted("Agents write this file. The list reloads when the file changes.")];
         if (error.length)
+            kids ~= Alert("Could not read the task list", error, AlertVariant.warning);
+        if (!rows.length)
+            kids ~= Label("No tasks yet", LabelStyle.secondary);
+        Widget[] list;
+        foreach (i, row; rows)
         {
-            fill(["Could not read the task list"d]);
-            detail.text = to!dstring(error);
-            rows = [];
-            return;
-        }
-
-        rows = parsed;
-        dstring[] labels;
-        if (rows.length == 0)
-            labels ~= "No tasks yet"d;
-        foreach (row; rows)
-        {
+            const idx = i;
             auto title = row.title.length ? row.title : row.id;
             auto status = row.status.length ? row.status : "open";
-            labels ~= to!dstring(status ~ "  " ~ title);
+            BadgeVariant v = status == "done" || status == "completed" ? BadgeVariant.accent
+                : status == "blocked" ? BadgeVariant.destructive : BadgeVariant.secondary;
+            list ~= ClickRow(HStack(Badge(status, v), Label(title)).spacing(8).alignItems(AlignItems.Center),
+                selected == i, () @trusted { selected = idx; uiRebuild(); });
         }
-        auto keep = list.selectedItemIndex;
-        fill(labels);
-        if (keep >= 0 && keep < cast(int) rows.length)
-            list.selectedItemIndex = keep;
-        showDetail(list.selectedItemIndex);
-    }
-
-    private void fill(dstring[] labels)
-    {
-        adapter.clear();
-        foreach (label; labels)
-            adapter.add(label);
-    }
-
-    private void showDetail(int index)
-    {
-        if (index < 0 || index >= cast(int) rows.length)
+        if (list.length)
+            kids ~= LongCol(list, 2);
+        if (selected < rows.length)
         {
-            if (rows.length == 0)
-                detail.text = "The file is empty."d;
-            return;
+            auto row = rows[selected];
+            Widget[] d = [Label(row.title.length ? row.title : row.id, LabelStyle.title3)];
+            if (row.id.length)
+                d ~= Label(row.id, LabelStyle.tertiary);
+            if (row.owner.length)
+                d ~= Label("Owner: " ~ row.owner, LabelStyle.secondary);
+            if (row.detail.length)
+                d ~= Para(row.detail);
+            kids ~= Card(d);
         }
-        auto row = rows[index];
-        auto text = row.title;
-        if (row.id.length)
-            text ~= "\n" ~ row.id;
-        if (row.owner.length)
-            text ~= "\n" ~ row.owner;
-        if (row.detail.length)
-            text ~= "\n" ~ row.detail;
-        detail.text = to!dstring(text);
+        else if (message.length)
+            kids ~= Muted(message);
+        return Col(kids).spacing(8);
     }
 }
 

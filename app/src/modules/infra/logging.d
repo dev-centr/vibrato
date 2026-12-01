@@ -4,8 +4,10 @@ import std.file : mkdirRecurse;
 import std.logger : FileLogger, LogLevel, sharedLog, globalLogLevel, info, warning, error;
 import std.path : buildPath;
 
-private bool _initialized;
-private string _logPath;
+// __gshared: background workers (cache sync, probes) log too; plain module
+// variables are thread-local in D and would silently drop their messages.
+private __gshared bool _initialized;
+private __gshared string _logPath;
 
 void initDevCenterLogging(string dataRoot)
 {
@@ -17,28 +19,43 @@ void initDevCenterLogging(string dataRoot)
     sharedLog = new shared FileLogger(_logPath);
     globalLogLevel = LogLevel.trace;
     _initialized = true;
-    info("DevCentr logging initialized: ", _logPath);
+    info("DevCentr Vibrato logging initialized: ", _logPath);
 }
 
-string currentLogPath()
+string currentLogPath() nothrow @trusted
 {
     return _logPath;
 }
 
-void logInfo(string message)
+void logInfo(string message) nothrow @trusted
 {
-    if (_initialized)
+    if (!_initialized)
+        return;
+    try
         info(message);
+    catch (Exception)
+    {
+    }
 }
 
-void logWarning(string message)
+void logWarning(string message) nothrow @trusted
 {
-    if (_initialized)
+    if (!_initialized)
+        return;
+    try
         warning(message);
+    catch (Exception)
+    {
+    }
 }
 
-void logError(string message)
+void logError(string message) nothrow @trusted
 {
-    if (_initialized)
+    if (!_initialized)
+        return;
+    try
         error(message);
+    catch (Exception)
+    {
+    }
 }
