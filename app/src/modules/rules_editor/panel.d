@@ -10,6 +10,8 @@ import std.file : exists;
 
 import modules.extensions_catalog.catalog;
 import modules.infra.ui : openUrlInBrowser;
+import modules.repo_tools.hallmark_toolbar : showEditorSelectorDialog;
+import modules.rules_editor.layers;
 
 class RulesEditorPanel
 {
@@ -19,6 +21,11 @@ class RulesEditorPanel
     size_t _selected = size_t.max;
     string _source;
     string _status;
+    bool _layersMode;
+    string _repoPath;
+    RuleLayer[] _layers;
+    size_t _layerIndex;
+    string _layerStatus;
 
     this(string catalogPath, string codeRoot)
     {
@@ -56,7 +63,27 @@ class RulesEditorPanel
         _source = body;
     }
 
+    void setRepo(string repoPath)
+    {
+        if (repoPath == _repoPath && _layers.length)
+            return;
+        _repoPath = repoPath;
+        _layers = resolveRuleLayers(_codeRoot, _repoPath);
+        if (_layerIndex >= _layers.length)
+            _layerIndex = 0;
+    }
+
     Widget build() @trusted
+    {
+        auto modes = Chips(["Templates", "Layers"], _layersMode ? 1 : 0, (size_t i) @trusted {
+            _layersMode = i == 1;
+            uiRebuild();
+        });
+        auto body = _layersMode ? buildLayers() : buildTemplates();
+        return Col(modes, body).spacing(12);
+    }
+
+    Widget buildTemplates() @trusted
     {
         const wide = contentWidth() >= 900;
         auto editor = Col(PageHeader("Rules editor",
@@ -86,6 +113,70 @@ class RulesEditorPanel
             _status = "Opened the extensions store in your browser. Rules templates are one section of that store.";
             uiRebuild();
         });
+        auto sideCard = Card(side);
+        if (wide)
+            return HStack(VStack(editor).flexGrow(1).alignItems(AlignItems.Stretch),
+                VStack(sideCard).width(320).alignItems(AlignItems.Stretch))
+                .spacing(16).alignItems(AlignItems.Start).width(Length.percent(100));
+        return Col(editor, sideCard);
+    }
+
+    Widget buildLayers() @trusted
+    {
+        if (!_layers.length)
+            _layers = resolveRuleLayers(_codeRoot, _repoPath);
+        const wide = contentWidth() >= 900;
+        string repoLine = _repoPath.length ? _repoPath : "No repository selected. The stack rows that need one stay empty.";
+        RuleLayer layer;
+        if (_layerIndex < _layers.length)
+            layer = _layers[_layerIndex];
+        string body = layer.present ? readLayerText(layer) : layer.detail;
+        auto editor = Col(PageHeader("Rule layers",
+            "Three rows are the stack, in the order they are applied. Org wins over Portable. Project only adds. The other rows are not ranks above that stack."),
+            Muted(repoLine),
+            Label(layer.title ~ " — " ~ layer.place, LabelStyle.headline),
+            Muted(layer.detail),
+            layer.path.length ? Muted(layer.path) : Muted("No file for this row."),
+            CodeBlock(body, 400),
+            Row(Btn("Edit in your editor", () @trusted {
+                if (_layerIndex >= _layers.length)
+                    return;
+                auto current = _layers[_layerIndex];
+                if (!current.present && current.canCreate)
+                {
+                    _layerStatus = createLayerFile(current);
+                    _layers = resolveRuleLayers(_codeRoot, _repoPath);
+                    if (_layerIndex < _layers.length && _layers[_layerIndex].present)
+                        showEditorSelectorDialog(_layers[_layerIndex].path);
+                    uiRebuild();
+                    return;
+                }
+                if (!current.present)
+                {
+                    _layerStatus = "This row has no file to open.";
+                    uiRebuild();
+                    return;
+                }
+                showEditorSelectorDialog(current.path);
+            }), Btn("Reload", () @trusted {
+                _layers = resolveRuleLayers(_codeRoot, _repoPath);
+                _layerStatus = "Reloaded.";
+                uiRebuild();
+            }))).spacing(10);
+
+        Widget[] side = [Label("Order applied", LabelStyle.headline)];
+        foreach (i, row; _layers)
+        {
+            const idx = i;
+            string mark = row.present ? "" : " (no file)";
+            side ~= TextRow(row.title ~ mark, _layerIndex == i, () @trusted {
+                _layerIndex = idx;
+                _layerStatus = "";
+                uiRebuild();
+            });
+        }
+        if (_layerStatus.length)
+            side ~= Muted(_layerStatus, wide ? 280 : contentWidth() - 40);
         auto sideCard = Card(side);
         if (wide)
             return HStack(VStack(editor).flexGrow(1).alignItems(AlignItems.Stretch),

@@ -759,6 +759,8 @@ class DevCenterApp
         case Page.tasks:
             return Col(PageHeader("Task list"), tasksPanel !is null ? tasksPanel.build() : Muted("Loading…"));
         case Page.rules:
+            if (rulesEditorPanel !is null)
+                rulesEditorPanel.setRepo(selectedRepoPath);
             return rulesEditorPanel !is null ? rulesEditorPanel.build() : Muted("Loading…");
         case Page.extensions:
             return extensionsStorePanel !is null ? extensionsStorePanel.build() : Muted("Loading…");
@@ -798,7 +800,7 @@ class DevCenterApp
             homeCard("Stack Advisor", "Choose host OS, target platform, and toolchain—WSL vs MinGW vs MSVC and cross-build paths explained.", "Open advisor", Page.advisor),
             homeCard("WSL", "List distros, set the default, read which Linux to pick, and open Windows WSL Settings.", "Manage WSL", Page.wsl),
             homeCard("Flutter", "Ecosystem management: community version bridges, control-plane advisory, and docs.", "Manage Flutter", Page.flutter),
-            homeCard("Rules", "Rules templates are links to files in a repository. The editor lists what is already on this computer.", "Open the rules editor", Page.rules),
+            homeCard("Rules", "Templates installed on this computer, and the rule layers for the open repository. Layers can be read with no repository selected.", "Open the rules editor", Page.rules),
         ];
         Widget[] rows;
         if (w >= 760)

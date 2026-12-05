@@ -1,0 +1,9 @@
+= 2026-12-04
+
+== Rule layers on the Rules page
+
+The Rules page can show the files that make up the rule stack for the repository that is open. Portable is applied first. The org overlay wins where the two disagree. The repository's own `AGENTS.md` adds facts and does not override the org.
+
+The other rows are visible so they are not mistaken for a higher rank. House is a section inside the portable tree. Personal is a fork, when one exists beside the shared template. Machine and Harness stay on this computer. Product is for the app acting on someone's behalf. Skills load when a task names them.
+
+Selecting no repository still shows Portable, House, Machine, Harness, and Skills. Org and Project wait for a repository. Edit opens the file in an editor already installed on the computer. A missing project `AGENTS.md` can be created from that button.

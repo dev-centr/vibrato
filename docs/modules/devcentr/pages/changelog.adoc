@@ -2,6 +2,13 @@
 
 == 2026-12-04
 
+=== Rule layers on the Rules page
+
+* The Rules page has a Layers view. Three rows are the stack, in application order: Portable, then Org, then Project. Org wins over Portable. Project only adds.
+* House, Personal, Machine, Harness, Product, and Skills are listed after the stack and are not ranks above it.
+* With no repository selected, the rows that do not need one stay readable. Project and Org say to select a repository. Edit opens the file in an editor on this computer.
+* Detail: xref:changelog-details/2026-12-04 - rule-layers-view.adoc[Rule layers on the Rules page].
+
 === Format default is house-scoped
 
 * The SDLang page now says the KDL default is for orgs that adopt it. A date or a binary value is a string, not a reason to stay on SDLang.
