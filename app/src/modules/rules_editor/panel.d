@@ -25,6 +25,7 @@ class RulesEditorPanel
     string _repoPath;
     RuleLayer[] _layers;
     size_t _layerIndex;
+    string _openPath;
     string _layerStatus;
 
     this(string catalogPath, string codeRoot)
@@ -71,6 +72,7 @@ class RulesEditorPanel
         _layers = resolveRuleLayers(_codeRoot, _repoPath);
         if (_layerIndex >= _layers.length)
             _layerIndex = 0;
+        _openPath = "";
     }
 
     Widget build() @trusted
@@ -130,18 +132,24 @@ class RulesEditorPanel
         RuleLayer layer;
         if (_layerIndex < _layers.length)
             layer = _layers[_layerIndex];
-        string body = layer.present ? readLayerText(layer) : layer.detail;
+        string shownPath = _openPath.length ? _openPath : layer.path;
+        string body = layer.present && shownPath.length && existsFile(shownPath) ? readTextFile(shownPath) : layer.detail;
         auto editor = Col(PageHeader("Rule layers",
             "Three rows are the stack, in the order they are applied. Org wins over Portable. Project only adds. The other rows are not ranks above that stack."),
             Muted(repoLine),
             Label(layer.title ~ " — " ~ layer.place, LabelStyle.headline),
             Muted(layer.detail),
-            layer.path.length ? Muted(layer.path) : Muted("No file for this row."),
+            shownPath.length ? Muted(shownPath) : Muted("No file for this row."),
             CodeBlock(body, 400),
             Row(Btn("Edit in your editor", () @trusted {
                 if (_layerIndex >= _layers.length)
                     return;
                 auto current = _layers[_layerIndex];
+                if (_openPath.length)
+                {
+                    showEditorSelectorDialog(_openPath);
+                    return;
+                }
                 if (!current.present && current.canCreate)
                 {
                     _layerStatus = createLayerFile(current);
@@ -160,6 +168,7 @@ class RulesEditorPanel
                 showEditorSelectorDialog(current.path);
             }), Btn("Reload", () @trusted {
                 _layers = resolveRuleLayers(_codeRoot, _repoPath);
+                _openPath = "";
                 _layerStatus = "Reloaded.";
                 uiRebuild();
             }))).spacing(10);
@@ -169,11 +178,13 @@ class RulesEditorPanel
         {
             const idx = i;
             string mark = row.present ? "" : " (no file)";
-            side ~= TextRow(row.title ~ mark, _layerIndex == i, () @trusted {
+            side ~= TextRow(row.title ~ mark, _layerIndex == i && !_openPath.length, () @trusted {
                 _layerIndex = idx;
+                _openPath = "";
                 _layerStatus = "";
                 uiRebuild();
             });
+            appendPages(side, idx, row.pages, 1);
         }
         if (_layerStatus.length)
             side ~= Muted(_layerStatus, wide ? 280 : contentWidth() - 40);
@@ -184,6 +195,40 @@ class RulesEditorPanel
                 .spacing(16).alignItems(AlignItems.Start).width(Length.percent(100));
         return Col(editor, sideCard);
     }
+
+    void appendPages(ref Widget[] side, size_t layerIndex, RulePage[] pages, int depth)
+    {
+        string indent;
+        foreach (_; 0 .. depth)
+            indent ~= "· ";
+        foreach (page; pages)
+        {
+            auto path = page.path;
+            auto label = indent ~ page.label;
+            side ~= TextRow(label, _openPath == path, () @trusted {
+                _layerIndex = layerIndex;
+                _openPath = path;
+                _layerStatus = "";
+                uiRebuild();
+            });
+            appendPages(side, layerIndex, page.children, depth + 1);
+        }
+    }
+}
+
+bool existsFile(string path)
+{
+    import std.file : exists, isFile;
+    return path.length > 0 && exists(path) && isFile(path);
+}
+
+string readTextFile(string path)
+{
+    import std.file : readText;
+    try
+        return readText(path);
+    catch (Exception)
+        return "";
 }
 
 class ExtensionsStorePanel

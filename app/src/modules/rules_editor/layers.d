@@ -1,10 +1,11 @@
 /// Which rule files apply, in the order the stack is applied.
 module modules.rules_editor.layers;
 
+import std.algorithm : endsWith, startsWith;
 import std.file : exists, isFile, mkdirRecurse, readText, write;
 import std.path : buildNormalizedPath, buildPath, dirName, pathSplitter, relativePath;
 import std.process : environment;
-import std.string : indexOf;
+import std.string : indexOf, replace;
 
 struct RuleLayer
 {
@@ -17,6 +18,16 @@ struct RuleLayer
     bool present;
     bool canCreate;
     string stub;
+    /// Pages this layer's file refers to, in the same folder or a subfolder. Not other layers.
+    RulePage[] pages;
+}
+
+/// A rule page nested under the layer file that refers to it.
+struct RulePage
+{
+    string label;
+    string path;
+    RulePage[] children;
 }
 
 /// Layers for `repoPath` under `codeRoot`. An empty `repoPath` still returns the rows that do not need a repository.
@@ -85,7 +96,27 @@ RuleLayer[] resolveRuleLayers(string codeRoot, string repoPath)
         "Not a precedence layer. Loaded when a task names one.",
         "Catalog of skill bodies. Opening it is not the same as loading every skill.",
         catalog, false, "");
+    attachNestedPages(layers);
     return layers;
+}
+
+/// Fill `pages` from referrals in each layer file. A referral counts when the
+/// target is in that file's folder or a subfolder, and is not another layer's own file.
+void attachNestedPages(ref RuleLayer[] layers)
+{
+    string[] roots;
+    foreach (layer; layers)
+        if (layer.present && layer.path.length)
+            roots ~= buildNormalizedPath(layer.path);
+    foreach (ref layer; layers)
+    {
+        if (!layer.present)
+            continue;
+        int budget = 60;
+        bool[string] seen;
+        seen[buildNormalizedPath(layer.path)] = true;
+        layer.pages = childPages(layer.path, dirName(layer.path), roots, 0, budget, seen);
+    }
 }
 
 string readLayerText(const RuleLayer layer)
@@ -164,6 +195,116 @@ private string personalRulesPath(string codeRoot, string portable)
     return candidate;
 }
 
+private RulePage[] childPages(string path, string rootDir, string[] layerRoots, int depth, ref int budget, ref bool[string] seen)
+{
+    if (depth >= 4 || budget <= 0)
+        return [];
+    string text;
+    try
+        text = readText(path);
+    catch (Exception)
+        return [];
+    RulePage[] kids;
+    foreach (refPath; referencedPages(text))
+    {
+        if (budget <= 0)
+            break;
+        string target = resolveInside(dirName(path), refPath);
+        if (!target.length)
+            continue;
+        string norm = buildNormalizedPath(target);
+        if (norm in seen)
+            continue;
+        if (isOtherLayerRoot(norm, layerRoots, buildNormalizedPath(path)))
+            continue;
+        seen[norm] = true;
+        budget--;
+        RulePage page;
+        page.path = norm;
+        page.label = relativePath(norm, rootDir).replace("\\", "/");
+        page.children = childPages(norm, rootDir, layerRoots, depth + 1, budget, seen);
+        kids ~= page;
+    }
+    return kids;
+}
+
+/// Backtick paths and Markdown links that name a rule page.
+string[] referencedPages(string text)
+{
+    string[] found;
+    bool[string] seen;
+    void consider(string raw)
+    {
+        string cleaned = stripPageRef(raw);
+        if (!cleaned.length || cleaned in seen)
+            return;
+        seen[cleaned] = true;
+        found ~= cleaned;
+    }
+    size_t i;
+    while (i < text.length)
+    {
+        if (text[i] == '`')
+        {
+            size_t end = i + 1;
+            while (end < text.length && text[end] != '`')
+                end++;
+            if (end < text.length)
+                consider(text[i + 1 .. end]);
+            i = end < text.length ? end + 1 : end;
+            continue;
+        }
+        if (i + 1 < text.length && text[i] == ']' && text[i + 1] == '(')
+        {
+            size_t end = i + 2;
+            while (end < text.length && text[end] != ')' && text[end] != ' ' && text[end] != '\n')
+                end++;
+            consider(text[i + 2 .. end]);
+            i = end;
+            continue;
+        }
+        i++;
+    }
+    return found;
+}
+
+private string stripPageRef(string raw)
+{
+    if (raw.length == 0 || raw.indexOf("..") >= 0 || raw.indexOf('*') >= 0 || raw.indexOf('$') >= 0 || raw.indexOf('{') >= 0)
+        return "";
+    if (raw.length >= 2 && raw[0 .. 2] == "./")
+        raw = raw[2 .. $];
+    auto hash = raw.indexOf("#");
+    if (hash >= 0)
+        raw = raw[0 .. hash];
+    if (!(raw.endsWith(".md") || raw.endsWith(".mdc") || raw.endsWith(".adoc")))
+        return "";
+    if (raw.indexOf("://") >= 0)
+        return "";
+    return raw;
+}
+
+private string resolveInside(string fromDir, string refPath)
+{
+    if (fromDir.length == 0 || refPath.length == 0)
+        return "";
+    string target = buildNormalizedPath(fromDir, refPath);
+    if (!exists(target) || !isFile(target))
+        return "";
+    string rel = relativePath(target, buildNormalizedPath(fromDir));
+    if (rel.length == 0 || rel == "." || rel.startsWith(".."))
+        return "";
+    return target;
+}
+
+private bool isOtherLayerRoot(string path, string[] layerRoots, string ownRoot)
+{
+    foreach (root; layerRoots)
+        if (root == path && root != ownRoot)
+            return true;
+    return false;
+}
+
 private bool fileContains(string path, string needle)
 {
     if (path.length == 0 || !exists(path))
@@ -187,7 +328,9 @@ unittest
     auto rules = buildPath(root, "github.com", "dev-centr", "agent-rules");
     mkdirRecurse(buildPath(rules, "general"));
     mkdirRecurse(buildPath(rules, "skills"));
-    write(buildPath(rules, "user.md"), "portable\n");
+    write(buildPath(rules, "user.md"), "See `general/extra.md` and `skills/CATALOG.md`.\n");
+    write(buildPath(rules, "general", "extra.md"), "Also `nested.md` and `../AGENTS.md`.\n");
+    write(buildPath(rules, "general", "nested.md"), "leaf\n");
     write(buildPath(rules, "general", "creator.md"), "house gate\n");
     write(buildPath(rules, "skills", "CATALOG.md"), "skills\n");
     write(buildPath(rules, "AGENTS.md"), "This org adopts the house format default.\n");
@@ -199,6 +342,10 @@ unittest
     auto none = resolveRuleLayers(root, "");
     assert(none.length == 9);
     assert(none[0].id == "portable" && none[0].present);
+    assert(none[0].pages.length == 1);
+    assert(none[0].pages[0].label == "general/extra.md");
+    assert(none[0].pages[0].children.length == 1);
+    assert(none[0].pages[0].children[0].label == "general/nested.md");
     assert(none[1].id == "org" && !none[1].present);
     assert(none[2].id == "project" && !none[2].present && !none[2].canCreate);
     assert(none[3].id == "house" && none[3].present);
