@@ -12,7 +12,7 @@ The leading dot keeps the file visible in file explorers that show dotfiles and 
 
 == Format
 
-* **Format:** SDLang (SDL). See xref:sdl.adoc[SDL (SDLang) preference] for rationale and syntax.
+* **Format:** SDLang, because this file's reader still reads `.devcentr.sdl`. See xref:sdl.adoc[SDLang when KDL cannot carry the document].
 * **Encoding:** UTF-8.
 * **Extension:** `.sdl`.
 

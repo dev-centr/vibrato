@@ -157,7 +157,7 @@ Each `lineage` block has `scope` equal to a classification `id`. Edges use `from
 
 == Related docs
 
-* Product policy for human config: xref:sdl.adoc[SDL Preference]
+* Product policy for human config: xref:sdl.adoc[SDLang when KDL cannot carry the document]
 * Markup comparison: xref:general-knowledge::explanation/documentation/documentation-markup-comparison.adoc[Documentation markup comparison]
 * Data formats and paradigms: xref:general-knowledge::explanation/documentation/structured-data-formats.adoc[Structured data formats]
 * Repository context menus: xref:components/repository-browser.adoc[Repository Browser]

@@ -1,5 +1,12 @@
 = Changelog
 
+== 2026-12-04
+
+=== KDL is the authored node format
+
+* The SDLang specification page now describes the fallback: readers that cannot accept KDL, and documents that need a date, duration, binary value, or anonymous node.
+* Detail: xref:changelog-details/2026-12-04 - kdl-authored-format.adoc[KDL is the authored node format].
+
 == 2026-12-01
 
 === Docs hub builds the site

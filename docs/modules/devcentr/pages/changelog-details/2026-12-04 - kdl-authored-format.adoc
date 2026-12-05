@@ -1,0 +1,5 @@
+= 2026-12-04
+
+== KDL is the authored node format
+
+The specifications module now says to author node documents in KDL. SDLang remains for a reader that cannot accept KDL, including `dub.sdl` and prohelp, and for a date, a duration, a binary value, or an anonymous node. JSON5 stays the choice inside the JSON family. Extended SDL is still rejected.

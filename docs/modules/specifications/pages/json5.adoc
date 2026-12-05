@@ -1,9 +1,9 @@
 = JSON5 Endorsement
-:description: Use JSON5 when tools require JSON; prefer SDL for human-edited config when possible.
+:description: Use JSON5 when a tool is in the JSON family. Author node documents in KDL.
 
 JSON5 is a superset of JSON that expands its syntax to include some features from ECMAScript 5.1. It is designed to be easier for humans to write and maintain by hand.
 
-When you control the parser (e.g. Dev Center app config, recognizer profiles), prefer xref:sdl.adoc[SDL (SDLang)] over JSON5. Use JSON5 when a tool or API strictly requires JSON (e.g. `package.json`, VS Code `settings.json`, dprint/biome config).
+Author a node document in KDL when its reader accepts KDL. Use JSON5 when a tool or API is in the JSON family (`package.json`, VS Code `settings.json`, dprint/biome config). SDLang remains the fallback in xref:sdl.adoc[SDLang when KDL cannot carry the document].
 
 == Rationale
 
@@ -46,6 +46,6 @@ For D-lang projects, we use the internal `json5-dlang` library (to be implemente
 
 == See also
 
-* xref:sdl.adoc[SDL (SDLang) preference] — Prefer SDL for settings and config when the parser supports it.
+* xref:sdl.adoc[SDLang when KDL cannot carry the document] — KDL is the authored format. SDLang remains for readers that cannot accept it.
 
 

@@ -1,7 +1,7 @@
-= SDL (SDLang) Preference for Settings and Configuration
-:description: Prefer SDL over JSON and JSON5 for human-edited settings and config files. Official references and comparison.
+= SDLang when KDL cannot carry the document
+:description: KDL is the authored node format. SDLang remains when a reader cannot accept KDL, or when a date, duration, binary value, or anonymous node is required.
 
-Developers in the Dev-Centr ecosystem should **favor SDL** (SDLang — Simple Declarative Language) over JSON and JSON5 for settings files and other human-edited configuration. This page explains why, compares formats, and points to the official language and tools.
+Author node documents in **KDL**. Use **SDLang** (`.sdl`) when the reader cannot accept KDL, or when the document needs a date, a duration, a binary value, or an anonymous node. Use **JSON5** when the consumer is in the JSON family. This page is the SDLang reference for that fallback, and the decision against Extended SDL.
 
 == What is SDL? (Disambiguation)
 
@@ -13,9 +13,9 @@ Developers in the Dev-Centr ecosystem should **favor SDL** (SDLang — Simple De
 
 When searching for the *config format*, use **"SDLang"** or **"SDLang config"** or **"sdlang.org"** to avoid the gaming/library results.
 
-== Why Favor SDL (Even Over JSON5)
+== What SDLang still offers
 
-SDL was designed as a human-friendly alternative to XML and property files. For settings and config that developers edit by hand, it is a better fit than JSON or JSON5.
+SDL was designed as a human-friendly alternative to XML and property files. Those traits are why it remains the fallback for readers that already speak it.
 
 * **Comments out of the box** — Line comments (`//`, `#`, `--`) and block comments (`/* */`) with no need for a separate "JSON with comments" dialect.
 * **Less syntactic noise** — No required commas between elements; no mandatory quotes for keys; structure is clear without repeating tag names.
@@ -37,7 +37,7 @@ JSON5 improves on JSON (comments, trailing commas, unquoted keys) but still carr
 | Learning curve | Low | Low | Low
 | Ecosystem/tooling | Very large | Moderate | Smaller (but solid for D, Java, .NET, Ruby, C, etc.)
 
-*Recommendation:* Prefer **`.sdl`** for new settings and config files when you control the parser (e.g. Dev Center recognizer profiles, app config, per-repo settings). Use **JSON5** (or JSON) when a tool or API strictly requires it (e.g. `package.json`, VS Code `settings.json`, dprint/biome config).
+*Recommendation:* Prefer **`.kdl`** for a new node document whose reader accepts KDL. Keep **`.sdl`** for a reader that accepts only SDLang, for `dub.sdl`, and for a document that needs a native date, duration, binary value, or anonymous node. Use **JSON5** when a tool or API requires the JSON family (`package.json`, VS Code `settings.json`, dprint/biome config).
 
 Per-repository Devcentr settings live in **`.devcentr.sdl`** at the root of each repo; see xref:per-repo-settings.adoc[Per-Repository Devcentr Settings].
 
@@ -51,7 +51,7 @@ Per-repository Devcentr settings live in **`.devcentr.sdl`** at the root of each
 
 The Dev Center app uses the **sdlang-d** library (SDLang-D) for parsing `.sdl` config.
 
-* **Recognizer profiles:** `app/src/modules/project-recognizer/profiles/` — `.sdl`, `.json5`, or `.json`; one format per logical profile; prefer `.sdl`.
+* **Recognizer profiles:** `app/src/modules/project-recognizer/profiles/` — `.sdl`, `.json5`, or `.json`; one format per logical profile. New profiles are KDL once that reader accepts it. Until then they stay `.sdl`.
 * **Per-repo settings:** `.devcentr.sdl` at repository root — see xref:per-repo-settings.adoc[Per-Repository Devcentr Settings]. Structure and keys are reserved for future use.
 
 == Official References and Specs
@@ -67,47 +67,49 @@ Use these to learn the language and to avoid confusion with libSDL/gaming hits:
 [#decision-sdlang-vs-kdl-vs-extended-sdl]
 == Decision: SDLang vs KDL vs Extended SDL
 
-Dev-Centr needs fall into two buckets:
-
 [cols="1,2,1"]
 |===
-| Need | Examples today / soon | Format
+| Need | Examples | Format
 
-| **Owned catalogs and settings** (D parsers already wired)
-| Content Create `content-types.sdl`, Stack Advisor `advisor.sdl`, recognizer profiles, `.devcentr.sdl`, CentrMark frontmatter/properties, prohelp, repo-get `vcs-profiles.sdl`
-| **SDLang (`.sdl`)** — keep
+| **Node documents we author**
+| Equivalence edges, install contracts, catalogs whose reader accepts KDL
+| **KDL (`.kdl`)**
 
-| **Greenfield / cross-language / external consumers**
-| Shared configs with Rust/JS/Python tools, public package examples, LLM-facing node documents, anything not loaded by `sdlang-d`
-| **KDL (`.kdl`)** — prefer
+| **Reader speaks only SDLang**, or the document needs a date, duration, binary value, or anonymous node
+| `dub.sdl`, prohelp `help.sdl`, bootstrap profiles, `.devcentr/file-ownership.sdl`, `.devcentr/fonts.sdl`, recognizer profiles until that reader moves
+| **SDLang (`.sdl`)** — fallback
+
+| **JSON family**
+| `package.json`, editor settings, dprint
+| **JSON5**
 
 | **Extended SDL / XDL**
 | `newsdlang` XDL dialect
 | **Do not adopt**
 |===
 
-=== Why not migrate DevCentr off SDLang yet
+=== Why KDL is the authored format
 
-* Dozens of committed `.sdl` sources and `sdlang-d` call sites; migrating is a product project, not a format preference tweak.
-* SDLang already fits human-edited catalogs (comments, nesting, low punctuation).
-* Grammar edge cases in classic SDLang rarely bite the shallow tag trees DevCentr authors today.
-
-=== Why KDL for greenfield outside that surface
-
-* Actively maintained, unambiguous v1/v2 specs; multi-language implementations.
-* Clearer `/-` slashdash comments and `(type)` annotations than SDLang’s native-literal zoo.
+* Versioned grammar. The D parser passes the official KDL 2 document suite.
+* A node, its arguments, and its properties are not an ambiguous interleaving.
+* Slashdash (`/-`) and type annotations (`(type)node`) are part of the language.
 * D implementation: https://github.com/dlang-supplemental/kdl-d[`kdl` / kdl-d] (DUB package `kdl`).
+
+=== Why SDLang remains a fallback
+
+* DUB reads `dub.sdl`. Prohelp reads `help.sdl`. Several catalogs are compiled from SDL by a reader that has no KDL loader yet. Converting those files before the reader moves breaks them.
+* SDLang has native dates, durations, binary values, and anonymous nodes. KDL would store those as strings or would need a different node. Use SDL when the document actually needs the typed value.
 
 === Why not Extended SDL (XDL)
 
-*XDL* is an SDLang extension sketched in https://code.dlang.org/packages/newsdlang[`newsdlang`]. As of evaluation (2026-08): the published `XDLspecs.md` is still a stub (`TODO`), the package marks itself unfinished (unstable floats, incomplete datetime), and **advertised KDL compatibility was explicitly dropped**. That path neither preserves SDLang stability nor delivers KDL’s ecosystem. Prefer classic SDLang in-stack, or KDL out-of-stack—not a third dialect.
+*XDL* is an SDLang extension sketched in https://code.dlang.org/packages/newsdlang[`newsdlang`]. As of evaluation (2026-08): the published `XDLspecs.md` is still a stub (`TODO`), the package marks itself unfinished (unstable floats, incomplete datetime), and **advertised KDL compatibility was explicitly dropped**. That path is a third dialect. Author KDL. Keep classic SDLang for the fallback cases above.
 
 === Relation to KDL (summary)
 
-**KDL** is the modern successor *narrative* to SDLang. DevCentr **keeps SDLang** for files it parses with `sdlang-d`. Choose **KDL** when the consumer is not that stack (or when starting a new cross-language document format). Do not invent or depend on XDL for org policy.
+**KDL** is the authored format. **SDLang** remains where a reader cannot accept KDL, and where a date, duration, binary value, or anonymous node is required. Do not invent or depend on XDL.
 
 For the wider map (JSON → SDLang/KDL → programmable config → binary), see xref:general-knowledge::explanation/documentation/structured-data-formats.adoc[Structured data formats]. For creating stubs from the repo browser, see xref:components/content-create.adoc[Content Create].
 
 == Relation to JSON5
 
-When a tool or platform does not support SDL (e.g. npm, VS Code, many CI configs), use JSON5 over plain JSON so that comments and trailing commas are allowed. See xref:json5.adoc[JSON5 Endorsement] for that policy. For Dev-Centr-owned config (e.g. recognizer profiles), we use SDL where possible and document both formats in this specification set.
+When a tool is in the JSON family (npm, VS Code, many CI configs), use JSON5 over plain JSON so that comments and trailing commas are allowed. See xref:json5.adoc[JSON5 Endorsement]. A Dev-Centr document whose reader accepts KDL is KDL. A reader that still speaks only SDLang keeps its `.sdl` file.

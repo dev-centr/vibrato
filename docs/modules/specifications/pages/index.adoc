@@ -20,7 +20,7 @@ This section contains technical specifications for Dev Center components and fea
 * xref:components/workspace-template-manager.adoc[Workspace Template Manager] - Template installer and synchronization module for standardized projects
 * xref:components/secrets-manager.adoc[Secrets Manager] - Central registry for secrets with .env awareness, standalone and integrated UI, and optional injection and Docker integration
 * xref:components/ssh-manager.adoc[SSH Manager] - Master coordinator for SSH agent providers (Bitwarden, OpenSSH, etc.); proxy that pulls data and launches their login GUIs
-* xref:sdl.adoc[SDL (SDLang) preference] - Prefer SDL over JSON/JSON5 for settings and config; references and comparison
+* xref:sdl.adoc[SDLang when KDL cannot carry the document] - KDL for authored node documents; SDLang for readers that cannot accept it, and for dates, durations, binary, and anonymous nodes
 * xref:per-repo-settings.adoc[Per-repository settings] - `.devcentr.sdl` at repo root for Devcentr-specific config (SDL; keys TBD)
 * xref:json5.adoc[JSON5 Endorsement] - Use JSON5 when tools require JSON; fallback for config
 * xref:prohelp.adoc[Prohelp CLI Specification] - Hierarchical command-line progressive help system interceptor
