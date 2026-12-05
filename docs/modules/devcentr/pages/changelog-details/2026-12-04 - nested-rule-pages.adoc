@@ -1,0 +1,7 @@
+= 2026-12-04
+
+== Nested rule pages stay inside their layer
+
+A rule page that names another page in its own folder, or in a folder beneath it, shows that page under itself in the layer list. The referral is a backtick path or a Markdown link to a `.md`, `.mdc`, or `.adoc` file.
+
+A path that leaves the folder, or that is the file of a different layer, is not pulled in. The skills catalog stays on Skills. The house file stays on House. Selecting the nested row reads that page, and Edit opens that file.

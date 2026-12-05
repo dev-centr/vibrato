@@ -2,6 +2,11 @@
 
 == 2026-12-04
 
+=== Nested rule pages stay inside their layer
+
+* A layer file that refers to another rule page in its own folder or a subfolder shows that page under itself. A referral to some other layer's own file stays on that layer.
+* Detail: xref:changelog-details/2026-12-04 - nested-rule-pages.adoc[Nested rule pages stay inside their layer].
+
 === Rule layers on the Rules page
 
 * The Rules page has a Layers view. Three rows are the stack, in application order: Portable, then Org, then Project. Org wins over Portable. Project only adds.
