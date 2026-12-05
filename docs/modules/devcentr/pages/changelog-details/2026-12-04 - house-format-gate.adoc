@@ -1,0 +1,5 @@
+= 2026-12-04
+
+== Format default is house-scoped
+
+The specification page is a Dev-Centr house default. Someone using the agent-rules repository as their own template does not inherit it. SDLang remains where a reader cannot accept KDL. Dates and binary values are strings.

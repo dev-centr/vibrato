@@ -1,7 +1,9 @@
 = SDLang when KDL cannot carry the document
-:description: KDL is the authored node format. SDLang remains when a reader cannot accept KDL, or when a date, duration, binary value, or anonymous node is required.
+:description: House default. KDL for node documents whose reader accepts it. SDLang when the reader cannot accept KDL.
 
-Author node documents in **KDL**. Use **SDLang** (`.sdl`) when the reader cannot accept KDL, or when the document needs a date, a duration, a binary value, or an anonymous node. Use **JSON5** when the consumer is in the JSON family. This page is the SDLang reference for that fallback, and the decision against Extended SDL.
+This is a Dev-Centr house default, adopted by this org's agent rules. It is not a rule for someone who uses the agent-rules repository as their own template.
+
+Author node documents in **KDL** when that default applies. Use **SDLang** (`.sdl`) when the reader cannot accept KDL. A date, a duration, or a binary value is a string; a type annotation such as `(date)` or `(base64)` can mark it. Use **JSON5** when the consumer is in the JSON family. This page is the SDLang reference for the reader fallback, and the decision against Extended SDL.
 
 == What is SDL? (Disambiguation)
 
@@ -37,7 +39,7 @@ JSON5 improves on JSON (comments, trailing commas, unquoted keys) but still carr
 | Learning curve | Low | Low | Low
 | Ecosystem/tooling | Very large | Moderate | Smaller (but solid for D, Java, .NET, Ruby, C, etc.)
 
-*Recommendation:* Prefer **`.kdl`** for a new node document whose reader accepts KDL. Keep **`.sdl`** for a reader that accepts only SDLang, for `dub.sdl`, and for a document that needs a native date, duration, binary value, or anonymous node. Use **JSON5** when a tool or API requires the JSON family (`package.json`, VS Code `settings.json`, dprint/biome config).
+*Recommendation:* Where this house default applies, prefer **`.kdl`** for a new node document whose reader accepts KDL. Keep **`.sdl`** for a reader that accepts only SDLang, including `dub.sdl`. Store a date, duration, or binary value as a string. Use **JSON5** when a tool or API requires the JSON family (`package.json`, VS Code `settings.json`, dprint/biome config).
 
 Per-repository Devcentr settings live in **`.devcentr.sdl`** at the root of each repo; see xref:per-repo-settings.adoc[Per-Repository Devcentr Settings].
 
@@ -75,7 +77,7 @@ Use these to learn the language and to avoid confusion with libSDL/gaming hits:
 | Equivalence edges, install contracts, catalogs whose reader accepts KDL
 | **KDL (`.kdl`)**
 
-| **Reader speaks only SDLang**, or the document needs a date, duration, binary value, or anonymous node
+| **Reader speaks only SDLang**
 | `dub.sdl`, prohelp `help.sdl`, bootstrap profiles, `.devcentr/file-ownership.sdl`, `.devcentr/fonts.sdl`, recognizer profiles until that reader moves
 | **SDLang (`.sdl`)** — fallback
 
@@ -98,7 +100,7 @@ Use these to learn the language and to avoid confusion with libSDL/gaming hits:
 === Why SDLang remains a fallback
 
 * DUB reads `dub.sdl`. Prohelp reads `help.sdl`. Several catalogs are compiled from SDL by a reader that has no KDL loader yet. Converting those files before the reader moves breaks them.
-* SDLang has native dates, durations, binary values, and anonymous nodes. KDL would store those as strings or would need a different node. Use SDL when the document actually needs the typed value.
+* A date, a duration, or a binary blob is a string in KDL. A type annotation can name it `(date)` or `(base64)` without a grammar change. Bare date and binary literals are the SDL literal set KDL left behind. Give a nameless node a name.
 
 === Why not Extended SDL (XDL)
 
@@ -106,7 +108,7 @@ Use these to learn the language and to avoid confusion with libSDL/gaming hits:
 
 === Relation to KDL (summary)
 
-**KDL** is the authored format. **SDLang** remains where a reader cannot accept KDL, and where a date, duration, binary value, or anonymous node is required. Do not invent or depend on XDL.
+**KDL** is the authored format for orgs that adopt this default. **SDLang** remains where a reader cannot accept KDL. Do not invent or depend on XDL.
 
 For the wider map (JSON → SDLang/KDL → programmable config → binary), see xref:general-knowledge::explanation/documentation/structured-data-formats.adoc[Structured data formats]. For creating stubs from the repo browser, see xref:components/content-create.adoc[Content Create].
 
