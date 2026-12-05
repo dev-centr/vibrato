@@ -2,9 +2,14 @@
 
 == 2026-12-04
 
+=== Rule source keeps its syntax
+
+* A rule file in the Rules view stays source text. Headings, code, links, and comments are colored. The page is not rendered as a document.
+* Detail: xref:changelog-details/2026-12-04 - rule-source-highlight.adoc[Rule source keeps its syntax].
+
 === Nested rule pages stay inside their layer
 
-* A layer file that refers to another rule page in its own folder or a subfolder shows that page under itself. A referral to some other layer's own file stays on that layer.
+* A layer file that refers to another rule page in its own folder or a subfolder keeps that page under itself. The parent has a caret. The nested pages stay hidden until it is opened. Choosing one opens it in an editor. A referral to some other layer's own file stays on that layer.
 * Detail: xref:changelog-details/2026-12-04 - nested-rule-pages.adoc[Nested rule pages stay inside their layer].
 
 === Rule layers on the Rules page

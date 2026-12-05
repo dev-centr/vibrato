@@ -1,0 +1,8 @@
+= 2026-12-04
+
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Rule source keeps its syntax
+
+The Rules view colors a rule file as source. A Markdown or AsciiDoc heading is bold. Code and link targets use the secondary text color. Comments and markup marks are dimmed. The characters on the page are the file. They are not turned into a rendered document.

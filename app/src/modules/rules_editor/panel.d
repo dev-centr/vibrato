@@ -11,6 +11,7 @@ import std.file : exists;
 import modules.extensions_catalog.catalog;
 import modules.infra.ui : openUrlInBrowser;
 import modules.repo_tools.hallmark_toolbar : showEditorSelectorDialog;
+import modules.rules_editor.highlight;
 import modules.rules_editor.layers;
 
 class RulesEditorPanel
@@ -20,12 +21,13 @@ class RulesEditorPanel
     string _codeRoot;
     size_t _selected = size_t.max;
     string _source;
+    string _sourcePath;
     string _status;
     bool _layersMode;
     string _repoPath;
     RuleLayer[] _layers;
     size_t _layerIndex;
-    string _openPath;
+    bool[string] _openBranches;
     string _layerStatus;
 
     this(string catalogPath, string codeRoot)
@@ -44,6 +46,7 @@ class RulesEditorPanel
         {
             _selected = size_t.max;
             _source = "No templates yet. Install more templates to add a link.";
+            _sourcePath = "";
         }
     }
 
@@ -53,6 +56,7 @@ class RulesEditorPanel
             return;
         _selected = idx;
         auto e = _installed[idx];
+        _sourcePath = e.install.pointer;
         string body = readLocalTemplate(_codeRoot, e);
         if (body.length == 0)
         {
@@ -60,6 +64,7 @@ class RulesEditorPanel
                 ~ e.install.pointer ~ "\n\n"
                 ~ "Open the template file to read it on GitHub. "
                 ~ "If the agent-rules clone is in your code hive, this window shows that file.";
+            _sourcePath = "";
         }
         _source = body;
     }
@@ -72,7 +77,7 @@ class RulesEditorPanel
         _layers = resolveRuleLayers(_codeRoot, _repoPath);
         if (_layerIndex >= _layers.length)
             _layerIndex = 0;
-        _openPath = "";
+        _openBranches = null;
     }
 
     Widget build() @trusted
@@ -90,7 +95,7 @@ class RulesEditorPanel
         const wide = contentWidth() >= 900;
         auto editor = Col(PageHeader("Rules editor",
             "Templates on this computer are links to files in their repositories. Select one to read the source."),
-            CodeBlock(_source, 600),
+            HighlightedSource(_source, _sourcePath, 600),
             Row(Btn("Open the template file", () @trusted {
                 if (_selected < _installed.length)
                     openUrlInBrowser(_installed[_selected].install.pointer);
@@ -132,24 +137,20 @@ class RulesEditorPanel
         RuleLayer layer;
         if (_layerIndex < _layers.length)
             layer = _layers[_layerIndex];
-        string shownPath = _openPath.length ? _openPath : layer.path;
-        string body = layer.present && shownPath.length && existsFile(shownPath) ? readTextFile(shownPath) : layer.detail;
+        string shownPath = layer.path;
+        bool showingFile = layer.present && shownPath.length && existsFile(shownPath);
+        string body = showingFile ? readTextFile(shownPath) : layer.detail;
         auto editor = Col(PageHeader("Rule layers",
             "Three rows are the stack, in the order they are applied. Org wins over Portable. Project only adds. The other rows are not ranks above that stack."),
             Muted(repoLine),
             Label(layer.title ~ " — " ~ layer.place, LabelStyle.headline),
             Muted(layer.detail),
             shownPath.length ? Muted(shownPath) : Muted("No file for this row."),
-            CodeBlock(body, 400),
+            HighlightedSource(body, showingFile ? shownPath : "", 400),
             Row(Btn("Edit in your editor", () @trusted {
                 if (_layerIndex >= _layers.length)
                     return;
                 auto current = _layers[_layerIndex];
-                if (_openPath.length)
-                {
-                    showEditorSelectorDialog(_openPath);
-                    return;
-                }
                 if (!current.present && current.canCreate)
                 {
                     _layerStatus = createLayerFile(current);
@@ -168,23 +169,23 @@ class RulesEditorPanel
                 showEditorSelectorDialog(current.path);
             }), Btn("Reload", () @trusted {
                 _layers = resolveRuleLayers(_codeRoot, _repoPath);
-                _openPath = "";
                 _layerStatus = "Reloaded.";
                 uiRebuild();
             }))).spacing(10);
 
-        Widget[] side = [Label("Order applied", LabelStyle.headline)];
+        Widget[] side = [Label("Order applied", LabelStyle.headline),
+            Muted("A caret opens the pages that file refers to. Choosing one opens it in an editor.")];
         foreach (i, row; _layers)
         {
             const idx = i;
+            auto id = row.id;
             string mark = row.present ? "" : " (no file)";
-            side ~= TextRow(row.title ~ mark, _layerIndex == i && !_openPath.length, () @trusted {
-                _layerIndex = idx;
-                _openPath = "";
-                _layerStatus = "";
-                uiRebuild();
-            });
-            appendPages(side, idx, row.pages, 1);
+            bool hasPages = row.pages.length > 0;
+            bool open = hasPages && branchOpen(id);
+            side ~= branchRow(row.title ~ mark, _layerIndex == i, hasPages, open,
+                selectLayer(idx), toggleBranch(id), false);
+            if (open)
+                appendPages(side, id, row.pages, 1);
         }
         if (_layerStatus.length)
             side ~= Muted(_layerStatus, wide ? 280 : contentWidth() - 40);
@@ -196,23 +197,66 @@ class RulesEditorPanel
         return Col(editor, sideCard);
     }
 
-    void appendPages(ref Widget[] side, size_t layerIndex, RulePage[] pages, int depth)
+    void appendPages(ref Widget[] side, string layerId, RulePage[] pages, int depth)
     {
-        string indent;
-        foreach (_; 0 .. depth)
-            indent ~= "· ";
         foreach (page; pages)
         {
             auto path = page.path;
-            auto label = indent ~ page.label;
-            side ~= TextRow(label, _openPath == path, () @trusted {
-                _layerIndex = layerIndex;
-                _openPath = path;
-                _layerStatus = "";
-                uiRebuild();
-            });
-            appendPages(side, layerIndex, page.children, depth + 1);
+            auto key = layerId ~ "\n" ~ path;
+            bool hasPages = page.children.length > 0;
+            bool open = hasPages && branchOpen(key);
+            side ~= nest(depth, branchRow(page.label, false, hasPages, open,
+                openEditor(path), toggleBranch(key), true));
+            if (open)
+                appendPages(side, layerId, page.children, depth + 1);
         }
+    }
+
+    bool branchOpen(string key)
+    {
+        return key in _openBranches && _openBranches[key];
+    }
+
+    ClickHandler toggleBranch(string key)
+    {
+        return () @trusted {
+            _openBranches[key] = !branchOpen(key);
+            uiRebuild();
+        };
+    }
+
+    ClickHandler selectLayer(size_t idx)
+    {
+        return () @trusted {
+            _layerIndex = idx;
+            _layerStatus = "";
+            uiRebuild();
+        };
+    }
+
+    ClickHandler openEditor(string path)
+    {
+        return () @trusted { showEditorSelectorDialog(path); };
+    }
+
+    Widget branchRow(string label, bool selected, bool hasChildren, bool open,
+        ClickHandler onActivate, ClickHandler onToggle, bool reserveCaret)
+    {
+        Widget[] bits;
+        if (hasChildren)
+            bits ~= IconButton(open ? "▾" : "▸", onToggle);
+        else if (reserveCaret)
+            bits ~= Container().width(28).height(28);
+        bits ~= TextRow(label, selected, onActivate).flexGrow(1);
+        return HStack(bits).spacing(4).alignItems(AlignItems.Center).width(Length.percent(100));
+    }
+
+    Widget nest(int depth, Widget row)
+    {
+        if (depth <= 0)
+            return row;
+        return HStack(Container().width(14f * depth), row.flexGrow(1))
+            .spacing(0).alignItems(AlignItems.Center).width(Length.percent(100));
     }
 }
 
