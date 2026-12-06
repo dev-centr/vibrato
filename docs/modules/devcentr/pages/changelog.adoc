@@ -1,5 +1,12 @@
 = Changelog
 
+== 2026-12-05
+
+=== Checkout folder matches the repository
+
+* The hive checkout folder is `vibrato`, the same name as GitHub `dev-centr/vibrato`.
+* Detail: xref:changelog-details/2026-12-05 - checkout-folder.adoc[Checkout folder matches the repository].
+
 == 2026-12-04
 
 === Rule source keeps its syntax

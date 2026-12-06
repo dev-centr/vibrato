@@ -6,7 +6,7 @@
 :page-usage-context: Changelog detail
 :page-orig-author: name=Ryan Johnson; harness=Cursor; model=grok-4.7
 :page-last-author: name=Ryan Johnson; harness=Cursor; model=grok-4.7
-:page-last-edited: 2026-12-01
+:page-last-edited: 2026-12-05
 
 == Docs hub builds the site
 
@@ -15,4 +15,4 @@ The Dev-Centr docs hub (`dev-centr/docs`) is the Antora site build for this comp
 * Removed `.github/workflows/docs.yml`, which ran Antora on `antora-playbook.yml` and wrote `build/site` without publishing it.
 * Removed the aggregate playbooks (`antora-playbook.yml`, `antora-playbook-local.yml`, `antora-playbook-local.example.yml`) and the root `package.json` / `pnpm-lock.yaml` that existed to run that build.
 * PlayTime diagram checksums still run in `.github/workflows/playtime-diagrams.yml`. That job does not generate HTML.
-* Added `.antora-source-id` so a local hub build can find this checkout. The GitHub repository is `dev-centr/vibrato`. The folder on disk is `devcentr-vibrato`.
+* Added `.antora-source-id` so a local hub build can find this checkout. The GitHub repository is `dev-centr/vibrato`. On this date the checkout folder was `devcentr-vibrato`. It is now `vibrato`. See xref:changelog-details/2026-12-05 - checkout-folder.adoc[Checkout folder matches the repository].

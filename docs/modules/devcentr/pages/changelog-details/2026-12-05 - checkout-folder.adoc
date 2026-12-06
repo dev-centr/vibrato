@@ -1,0 +1,17 @@
+= 2026-12-05
+
+:hide-page:
+:navtree-parent: changelog.adoc
+:page-audience: maintainers
+:page-usage-context: Changelog detail
+:page-orig-author: name=Ryan Johnson; harness=Cursor; model=grok-4.7
+:page-last-author: name=Ryan Johnson; harness=Cursor; model=grok-4.7
+:page-last-edited: 2026-12-05
+
+== Checkout folder matches the repository
+
+The checkout folder uses the same name as the GitHub repository.
+
+* The folder on disk is `vibrato`.
+* GitHub is `dev-centr/vibrato`. The previous GitHub name `dev-centr/devcentr` redirects there.
+* The DUB root package stays `devcentr-vibrato`. The app package is already `vibrato`. Dub reports a dependency cycle (`vibrato->vibrato`) when the root package and that path dependency share a name.
