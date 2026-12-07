@@ -2,6 +2,12 @@
 
 == 2026-12-06
 
+=== Larger wave in the product mark
+
+* Sine wave fills the app tile; Start Menu `vibrato.ico` uses the dark tiled mark.
+* Light and dark glyph/mark presets (`.light` / `.dark`) plus Themed SVG sidecar.
+* Version **0.2.2**.
+
 === Vibrato product mark
 
 * Product logo is a 1.25-period sine wave with a centered trough (cursive V): glyph, app tile, and mono SVGs plus `vibrato.ico`.

@@ -4,36 +4,30 @@
 
 | File | Role |
 | --- | --- |
-| `vibrato-glyph.svg` | Isolated sine-wave V (transparent) |
-| `vibrato-mark.svg` | Same glyph on a rounded slate tile |
-| `vibrato-glyph-mono.svg` | `currentColor` badge path |
-| `vibrato.ico` | Windows window / PE / installer icon |
+| `vibrato-glyph.svg` | Isolated sine-wave V (accent stroke, transparent) |
+| `vibrato-glyph.light.svg` | Light-theme preset — dark ink on light hosts |
+| `vibrato-glyph.dark.svg` | Dark-theme preset — light ink on dark hosts |
+| `vibrato-glyph-mono.svg` | `currentColor` stroke for badges |
+| `vibrato-glyph.host.svg` | Themed-SVG host source (`data-icon-role=fg`) |
+| `vibrato-mark.svg` | Default app tile (dark) — **Start Menu / PE icon source** |
+| `vibrato-mark.light.svg` | Light tile preset |
+| `vibrato-mark.dark.svg` | Dark tile preset |
+| `vibrato-mark.theme.json` | Themed-SVG manifest (`light` / `dark` presets) |
+| `vibrato.ico` | Windows window / PE / installer (from dark tiled mark) |
+| `vibrato.light.ico` | Optional light-tile Windows icon |
 
-The wave spans **1.25 periods** with the **trough centered** so it reads as a
-cursive **V** at 32px.
+The wave spans **1.25 periods** with the **trough centered** (cursive **V**).
+Geometry is maximized inside the canvas / tile (≈1px inset on the 48px mark).
+
+Hosts switch light/dark via the `.light` / `.dark` files or by transforming
+`vibrato-glyph.host.svg` with `vibrato-mark.theme.json` (`@devcentr/themed-svg`).
 
 == Chrome icons (Themed SVG)
 
-Canonical chrome artwork for DevCentr Vibrato uses the
+Canonical chrome artwork uses the
 https://github.com/dev-centr/themed-svg[`@devcentr/themed-svg`] contract:
 
 * Source SVG with `data-icon-role` hooks
 * Sidecar manifest `chrome.theme.json` (tokens, `light` / `dark` / extended presets, bindings)
-* Host delivery exposes CSS custom properties
-  (`--themed-svg-vibrato-chrome-*`) with concrete fallbacks stored in the
-  presets — hosts switch light/dark without hand-editing fills
+* Host delivery exposes CSS custom properties with concrete fallbacks
 * Motion: CSS `@keyframes` / `animation` inside `<style>` only (no SMIL)
-
-Native DUI/Dew chrome currently paints compact glyphs from `ui/icons.d`
-because the host does not yet inherit CSS variables into an SVG subtree.
-Bake with:
-
-[source,powershell]
-----
-pnpm dlx @devcentr/themed-svg transform --mode fixed --preset light `
-  --svg home.svg --manifest chrome.theme.json --out home.light.svg
-pnpm dlx @devcentr/themed-svg transform --mode fixed --preset dark `
-  --svg home.svg --manifest chrome.theme.json --out home.dark.svg
-----
-
-Or `--mode host` for web/docs surfaces that inherit document theme variables.
