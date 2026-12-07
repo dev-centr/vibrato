@@ -1,9 +1,6 @@
 /**
- * Native Win32 host for dui/dew: window, input, DPI, and a GDI/DIB renderer.
- *
- * The renderer rasterizes rects, rounded rects, and circles straight into a
- * 32-bit DIB (with anti-aliased corners) and draws text with GDI ClearType, so
- * DevCentr needs no GPU bridge, no FreeType DLL, and no console window.
+ * Native Win32 host for dui/dew: rimless/native window, input, DPI + zoom,
+ * fast anti-aliased DIB renderer, ClearType Natural font rendering, and screenshots.
  */
 module ui.host.win32;
 
@@ -13,11 +10,12 @@ import core.sys.windows.windows;
 import core.sync.mutex : Mutex;
 import std.algorithm : max, min;
 import std.file : exists, thisExePath;
-import std.math : sqrt;
+import std.math : ceil, sqrt;
 import std.path : buildPath, dirName;
-import std.utf : toUTF16z;
+import std.utf : toUTF16, toUTF16z;
 
 import dui;
+import dew.screenshot : ScreenshotBackend, encodeRgbaToPng;
 import ui.context;
 import ui.kit;
 import modules.infra.logging : logError, logInfo, logWarning;
@@ -28,6 +26,91 @@ private enum UINT LR_DEFAULTSIZE_ = 0x0040;
 private enum UINT WM_SETICON_ = 0x0080;
 private enum WPARAM ICON_SMALL_ = 0;
 private enum WPARAM ICON_BIG_ = 1;
+
+private enum UINT WM_NCCALCSIZE_ = 0x0083;
+private enum UINT WM_NCHITTEST_ = 0x0084;
+private enum UINT WM_NCACTIVATE_ = 0x0086;
+private enum UINT WM_XBUTTONDOWN_ = 0x020B;
+private enum UINT WM_XBUTTONUP_ = 0x020C;
+private enum UINT WM_DPICHANGED_ = 0x02E0;
+private enum UINT WM_APPCOMMAND_ = 0x0319;
+private enum UINT WM_APP_RUNQUEUE = WM_APP + 1;
+
+private enum UINT_PTR TIMER_ANIM = 1;
+private enum UINT_PTR TIMER_TICK = 2;
+
+private enum LRESULT HTCLIENT_ = 1;
+private enum LRESULT HTCAPTION_ = 2;
+private enum LRESULT HTLEFT_ = 10;
+private enum LRESULT HTRIGHT_ = 11;
+private enum LRESULT HTTOP_ = 12;
+private enum LRESULT HTTOPLEFT_ = 13;
+private enum LRESULT HTTOPRIGHT_ = 14;
+private enum LRESULT HTBOTTOM_ = 15;
+private enum LRESULT HTBOTTOMLEFT_ = 16;
+private enum LRESULT HTBOTTOMRIGHT_ = 17;
+
+private enum WPARAM VK_OEM_PLUS_ = 0xBB;
+private enum WPARAM VK_OEM_MINUS_ = 0xBD;
+private enum WPARAM VK_BROWSER_BACK_ = 0xA6;
+private enum WPARAM VK_BROWSER_FORWARD_ = 0xA7;
+private enum int APPCOMMAND_BROWSER_BACKWARD_ = 1;
+private enum int APPCOMMAND_BROWSER_FORWARD_ = 2;
+
+private enum DWORD MONITOR_DEFAULTTONEAREST_ = 2;
+private enum int CLEARTYPE_NATURAL_QUALITY_ = 6;
+
+private struct MARGINS_
+{
+    int cxLeftWidth, cxRightWidth, cyTopHeight, cyBottomHeight;
+}
+
+private struct MONITORINFO_
+{
+    DWORD cbSize;
+    RECT rcMonitor;
+    RECT rcWork;
+    DWORD dwFlags;
+}
+
+private struct BROWSEINFOW_
+{
+    HWND hwndOwner;
+    const(void)* pidlRoot;
+    wchar* pszDisplayName;
+    const(wchar)* lpszTitle;
+    UINT ulFlags;
+    void* lpfn;
+    LPARAM lParam;
+    int iImage;
+}
+
+private enum UINT BIF_RETURNONLYFSDIRS_ = 0x0001;
+private enum UINT BIF_EDITBOX_ = 0x0010;
+private enum UINT BIF_NEWDIALOGSTYLE_ = 0x0040;
+
+pragma(lib, "user32");
+pragma(lib, "gdi32");
+pragma(lib, "advapi32");
+pragma(lib, "shell32");
+pragma(lib, "ole32");
+
+extern (Windows) nothrow @nogc
+{
+    alias SetDpiCtxFn = BOOL function(HANDLE);
+    alias GetDpiForWindowFn = UINT function(HWND);
+    alias DwmSetAttrFn = HRESULT function(HWND, DWORD, const(void)*, DWORD);
+    alias DwmExtendFrameFn = HRESULT function(HWND, const(MARGINS_)*);
+    LONG RegGetValueW(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
+    BOOL SetProcessDPIAware();
+    ulong GetTickCount64();
+    HMONITOR MonitorFromWindow(HWND, DWORD);
+    BOOL GetMonitorInfoW(HMONITOR, MONITORINFO_*);
+    BOOL IsZoomed(HWND);
+    void* SHBrowseForFolderW(BROWSEINFOW_*);
+    BOOL SHGetPathFromIDListW(const(void)*, wchar*);
+    void CoTaskMemFree(void*);
+}
 
 /// Prefer packaged / checkout `vibrato.ico`, then PE resource 1, then stock app icon.
 private HICON loadAppIcon(HINSTANCE hInst) @trusted nothrow
@@ -57,35 +140,111 @@ private HICON loadAppIcon(HINSTANCE hInst) @trusted nothrow
     return LoadIconW(null, IDI_APPLICATION);
 }
 
-pragma(lib, "user32");
-pragma(lib, "gdi32");
-pragma(lib, "advapi32");
-
-private enum UINT WM_APP_RUNQUEUE = WM_APP + 1;
-private enum UINT_PTR TIMER_ANIM = 1;
-private enum UINT_PTR TIMER_TICK = 2;
-private enum UINT WM_DPICHANGED_ = 0x02E0;
-
 // ---------------------------------------------------------------------------
 // Fonts + text measure (shared by layout and paint)
 // ---------------------------------------------------------------------------
 
-private __gshared HFONT[2][257] gFontCache;
-private __gshared HDC gMeasureDc;
+private struct NamedFontEntry
+{
+    char[64] fam = 0;
+    ubyte famLen;
+    int px;
+    bool bold;
+    HFONT font;
+}
 
-private HFONT fontFor(int px, bool bold) @trusted @nogc nothrow
+private __gshared NamedFontEntry[128] gNamedFontCache;
+private __gshared size_t gNamedFontCount;
+private __gshared HFONT[2][257] gDefaultFontCache;
+private __gshared HDC gMeasureDc;
+private __gshared float gMeasureScale = 1.0f;
+private __gshared const(char)[] gDefaultUiFont;
+
+private const(char)[] resolveDefaultUiFont() @trusted @nogc nothrow
+{
+    if (gDefaultUiFont.length)
+        return gDefaultUiFont;
+    auto dc = GetDC(null);
+    if (dc !is null)
+    {
+        scope (exit)
+            ReleaseDC(null, dc);
+        auto f = CreateFontW(-16, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_NATURAL_QUALITY_, DEFAULT_PITCH | FF_SWISS,
+            "Segoe UI Variable Text"w.ptr);
+        if (f !is null)
+        {
+            auto old = SelectObject(dc, f);
+            wchar[64] faceBuf = 0;
+            GetTextFaceW(dc, cast(int) faceBuf.length, faceBuf.ptr);
+            SelectObject(dc, old);
+            DeleteObject(f);
+            enum wstring target = "Segoe UI Variable Text"w;
+            bool match = true;
+            foreach (i, wc; target)
+            {
+                if (faceBuf[i] != wc)
+                {
+                    match = false;
+                    break;
+                }
+            }
+            if (match && faceBuf[target.length] == 0)
+            {
+                gDefaultUiFont = "Segoe UI Variable Text";
+                return gDefaultUiFont;
+            }
+        }
+    }
+    gDefaultUiFont = "Segoe UI";
+    return gDefaultUiFont;
+}
+
+private HFONT fontFor(int px, bool bold, const(char)[] family = null) @trusted @nogc nothrow
 {
     if (px < 1)
         px = 1;
-    if (px > 256)
-        px = 256;
-    auto f = gFontCache[px][bold ? 1 : 0];
-    if (f !is null)
+    if (px > 512)
+        px = 512;
+    if (!family.length && px <= 256)
+    {
+        auto cached = gDefaultFontCache[px][bold ? 1 : 0];
+        if (cached !is null)
+            return cached;
+        auto defName = resolveDefaultUiFont();
+        wchar[64] wbuf = 0;
+        const wn = utf8ToUtf16(defName, wbuf[0 .. $ - 1]);
+        wbuf[wn] = 0;
+        auto f = CreateFontW(-px, 0, 0, 0, bold ? FW_SEMIBOLD : FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_NATURAL_QUALITY_, DEFAULT_PITCH | FF_SWISS,
+            wbuf.ptr);
+        gDefaultFontCache[px][bold ? 1 : 0] = f;
         return f;
-    f = CreateFontW(-px, 0, 0, 0, bold ? FW_SEMIBOLD : FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, 5 /* CLEARTYPE_QUALITY */, DEFAULT_PITCH | FF_SWISS,
-        "Segoe UI"w.ptr);
-    gFontCache[px][bold ? 1 : 0] = f;
+    }
+    auto fam = family.length ? family : resolveDefaultUiFont();
+    if (fam.length > 63)
+        fam = fam[0 .. 63];
+    foreach (i; 0 .. gNamedFontCount)
+    {
+        ref e = gNamedFontCache[i];
+        if (e.px == px && e.bold == bold && e.famLen == fam.length && e.fam[0 .. e.famLen] == fam)
+            return e.font;
+    }
+    wchar[64] wbuf = 0;
+    const wn = utf8ToUtf16(fam, wbuf[0 .. $ - 1]);
+    wbuf[wn] = 0;
+    auto f = CreateFontW(-px, 0, 0, 0, bold ? FW_SEMIBOLD : FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_NATURAL_QUALITY_, DEFAULT_PITCH | FF_DONTCARE,
+        wbuf.ptr);
+    if (gNamedFontCount < gNamedFontCache.length)
+    {
+        ref e = gNamedFontCache[gNamedFontCount++];
+        e.famLen = cast(ubyte) fam.length;
+        e.fam[0 .. fam.length] = fam[];
+        e.px = px;
+        e.bold = bold;
+        e.font = f;
+    }
     return f;
 }
 
@@ -131,7 +290,7 @@ size_t utf8ToUtf16(const(char)[] s, wchar[] outBuf) @trusted @nogc nothrow
     return o;
 }
 
-float gdiTextMeasure(const(char)[] text, float fontSize, bool bold) @trusted @nogc nothrow
+float gdiTextMeasureWithFont(const(char)[] text, float fontSize, bool bold, const(char)[] fontFamily) @trusted @nogc nothrow
 {
     if (!text.length)
         return 0;
@@ -139,11 +298,19 @@ float gdiTextMeasure(const(char)[] text, float fontSize, bool bold) @trusted @no
         return defaultTextMeasure(text, fontSize, bold);
     wchar[4096] buf = void;
     const n = utf8ToUtf16(text, buf[]);
-    SelectObject(gMeasureDc, fontFor(cast(int)(fontSize + 0.5f), bold));
+    const s = gMeasureScale > 0 ? gMeasureScale : 1.0f;
+    const physPx = max(1, cast(int)(fontSize * s + 0.5f));
+    SelectObject(gMeasureDc, fontFor(physPx, bold, fontFamily));
     SIZE sz;
     if (!GetTextExtentPoint32W(gMeasureDc, buf.ptr, cast(int) n, &sz))
         return defaultTextMeasure(text, fontSize, bold);
-    return cast(float) sz.cx;
+    // Round up slightly so ClearType subpixel overhang never clips inside a tight container.
+    return ceil((cast(float) sz.cx) / s) + 1.0f;
+}
+
+float gdiTextMeasure(const(char)[] text, float fontSize, bool bold) @trusted @nogc nothrow
+{
+    return gdiTextMeasureWithFont(text, fontSize, bold, null);
 }
 
 /// Install GDI-backed text measurement for dew layout.
@@ -152,13 +319,14 @@ void installGdiTextMeasure() @trusted
     if (gMeasureDc is null)
         gMeasureDc = CreateCompatibleDC(null);
     setTextMeasure(&gdiTextMeasure);
+    setTextMeasureWithFont(&gdiTextMeasureWithFont);
 }
 
 // ---------------------------------------------------------------------------
-// DIB renderer
+// DIB renderer (fast scanline fills + anti-aliased strokes & icons)
 // ---------------------------------------------------------------------------
 
-final class GdiBackend : RenderBackend
+final class GdiBackend : RenderBackend, ScreenshotBackend
 {
     HDC memDc;
     HBITMAP dib;
@@ -183,6 +351,8 @@ final class GdiBackend : RenderBackend
     private bool gdiPending;
     private float rrX = float.nan, rrY, rrW, rrH, rrR;
     private POINT[512] pathPts;
+    private float[512] pathFltX;
+    private float[512] pathFltY;
     private size_t pathLen;
 
     this() @trusted
@@ -234,6 +404,30 @@ final class GdiBackend : RenderBackend
         }
     }
 
+    override bool captureRgba(out ubyte[] rgba, out uint w, out uint h) @safe
+    {
+        return captureRgbaTrusted(rgba, w, h);
+    }
+
+    private bool captureRgbaTrusted(out ubyte[] rgba, out uint w, out uint h) @trusted
+    {
+        if (bits is null || width == 0 || height == 0)
+            return false;
+        w = width;
+        h = height;
+        const total = cast(size_t) width * height;
+        rgba.length = total * 4;
+        foreach (i; 0 .. total)
+        {
+            const px = bits[i];
+            rgba[i * 4 + 0] = cast(ubyte)((px >> 16) & 0xFF);
+            rgba[i * 4 + 1] = cast(ubyte)((px >> 8) & 0xFF);
+            rgba[i * 4 + 2] = cast(ubyte)(px & 0xFF);
+            rgba[i * 4 + 3] = 255;
+        }
+        return true;
+    }
+
     override void present(ref DisplayList list, uint w, uint h) @trusted
     {
         resize(w, h);
@@ -279,6 +473,14 @@ final class GdiBackend : RenderBackend
                 flushGdi();
                 coverRect(cmd.x - cmd.param, cmd.y - cmd.param, cmd.param * 2, cmd.param * 2, cmd.param, 0, cmd.color);
                 break;
+            case DrawOp.StrokeCircle:
+                flushGdi();
+                drawCircleStrokeAA(cmd.x, cmd.y, cmd.w, cmd.param > 0 ? cmd.param : 1.5f, cmd.color);
+                break;
+            case DrawOp.Line:
+                flushGdi();
+                drawLineAA(cmd.x, cmd.y, cmd.w, cmd.h, cmd.param > 0 ? cmd.param : 1.5f, cmd.color);
+                break;
             case DrawOp.TextRun:
                 drawText(cmd);
                 break;
@@ -295,13 +497,26 @@ final class GdiBackend : RenderBackend
             case DrawOp.PathMoveTo:
             case DrawOp.PathLineTo:
                 if (pathLen < pathPts.length)
-                    pathPts[pathLen++] = POINT(cast(int) cmd.x, cast(int) cmd.y);
+                {
+                    pathFltX[pathLen] = cmd.x;
+                    pathFltY[pathLen] = cmd.y;
+                    pathPts[pathLen++] = POINT(cast(int)(cmd.x + 0.5f), cast(int)(cmd.y + 0.5f));
+                }
                 break;
             case DrawOp.PathClose:
+                if (pathLen > 1 && pathLen < pathPts.length)
+                {
+                    pathFltX[pathLen] = pathFltX[0];
+                    pathFltY[pathLen] = pathFltY[0];
+                    pathPts[pathLen++] = pathPts[0];
+                }
                 break;
             case DrawOp.PathFill:
-            case DrawOp.PathStroke:
                 drawPath(cmd);
+                break;
+            case DrawOp.PathStroke:
+                flushGdi();
+                drawPathStrokeAA(cmd.param > 0 ? cmd.param : 1.5f, cmd.color);
                 break;
             case DrawOp.ImageBlit:
                 flushGdi();
@@ -385,7 +600,7 @@ final class GdiBackend : RenderBackend
         bits[idx] = (r << 16) | (g << 8) | b;
     }
 
-    /// Rounded-rect coverage; `ring > 0` draws only a border of that width.
+    /// Rounded-rect coverage with scanline fast paths for opaque fills and rings.
     private void coverRect(float x, float y, float w, float h, float r, float ring, ColorRgba c) @trusted @nogc nothrow
     {
         if (w <= 0 || h <= 0 || c.a == 0)
@@ -398,11 +613,79 @@ final class GdiBackend : RenderBackend
         const y1 = min(cl.y1, cast(int)(y + h + 0.999f));
         if (x0 >= x1 || y0 >= y1)
             return;
+
+        // Fast path 1: opaque axis-aligned fill without rounded corners.
+        if (ring <= 0 && r <= 0.5f && c.a == 255)
+        {
+            const fx0 = max(x0, cast(int)(x + 0.5f));
+            const fx1 = min(x1, cast(int)(x + w + 0.5f));
+            const fy0 = max(y0, cast(int)(y + 0.5f));
+            const fy1 = min(y1, cast(int)(y + h + 0.5f));
+            if (fx0 < fx1 && fy0 < fy1)
+            {
+                const packed = pack(c);
+                foreach (py; fy0 .. fy1)
+                {
+                    const size_t row = cast(size_t) py * width;
+                    bits[row + fx0 .. row + fx1] = packed;
+                }
+                return;
+            }
+        }
+
+        // Fast path 2: interior horizontal span skip for opaque rounded fill & border rings.
         const ir = max(0f, r - ring);
+        const int skipX0 = max(x0, cast(int)(x + max(r, ring) + 1.5f));
+        const int skipX1 = min(x1, cast(int)(x + w - max(r, ring) - 1.5f));
+        const int skipY0 = max(y0, cast(int)(y + max(r, ring) + 1.5f));
+        const int skipY1 = min(y1, cast(int)(y + h - max(r, ring) - 1.5f));
+        const bool canSkipInterior = skipX0 < skipX1 && skipY0 < skipY1;
+        const bool opaque = c.a == 255;
+        const uint packed = pack(c);
+
         foreach (py; y0 .. y1)
         {
             const fy = py + 0.5f;
             const size_t row = cast(size_t) py * width;
+            if (ring <= 0 && opaque && canSkipInterior && py >= skipY0 && py < skipY1)
+            {
+                // Middle body of opaque rounded rect: slice-fill interior, AA only left/right edge pixels!
+                foreach (px; x0 .. skipX0)
+                {
+                    const cov = rrCoverage(px + 0.5f, fy, x, y, w, h, r);
+                    if (cov > 0.002f)
+                        blend(row + px, c, cov > 1 ? 1 : cov);
+                }
+                bits[row + skipX0 .. row + skipX1] = packed;
+                foreach (px; skipX1 .. x1)
+                {
+                    const cov = rrCoverage(px + 0.5f, fy, x, y, w, h, r);
+                    if (cov > 0.002f)
+                        blend(row + px, c, cov > 1 ? 1 : cov);
+                }
+                continue;
+            }
+            if (ring > 0 && canSkipInterior && py >= skipY0 && py < skipY1)
+            {
+                // Border ring: skip empty interior completely!
+                foreach (px; x0 .. skipX0)
+                {
+                    const fx = px + 0.5f;
+                    float cov = rrCoverage(fx, fy, x, y, w, h, r)
+                        - rrCoverage(fx, fy, x + ring, y + ring, w - ring * 2, h - ring * 2, ir);
+                    if (cov > 0.002f)
+                        blend(row + px, c, cov > 1 ? 1 : cov);
+                }
+                foreach (px; skipX1 .. x1)
+                {
+                    const fx = px + 0.5f;
+                    float cov = rrCoverage(fx, fy, x, y, w, h, r)
+                        - rrCoverage(fx, fy, x + ring, y + ring, w - ring * 2, h - ring * 2, ir);
+                    if (cov > 0.002f)
+                        blend(row + px, c, cov > 1 ? 1 : cov);
+                }
+                continue;
+            }
             foreach (px; x0 .. x1)
             {
                 const fx = px + 0.5f;
@@ -419,7 +702,6 @@ final class GdiBackend : RenderBackend
     {
         if (w <= 0 || h <= 0)
             return 0;
-        // Horizontal / vertical edge coverage (box filter).
         float cx = clamp01(fx - x + 0.5f) * clamp01(x + w - fx + 0.5f);
         float cy = clamp01(fy - y + 0.5f) * clamp01(y + h - fy + 0.5f);
         float cov = cx * cy;
@@ -434,18 +716,102 @@ final class GdiBackend : RenderBackend
         return min(cov, clamp01(r - d + 0.5f));
     }
 
+    /// Anti-aliased round-capped line segment using signed distance to segment.
+    private void drawLineAA(float x0, float y0, float x1, float y1, float strokeW, ColorRgba c) @trusted @nogc nothrow
+    {
+        if (c.a == 0)
+            return;
+        const halfW = max(0.5f, strokeW * 0.5f);
+        const pad = halfW + 1.5f;
+        const cl = clips[clipDepth - 1];
+        const bx0 = max(cl.x0, cast(int)(min(x0, x1) - pad));
+        const by0 = max(cl.y0, cast(int)(min(y0, y1) - pad));
+        const bx1 = min(cl.x1, cast(int)(max(x0, x1) + pad + 1f));
+        const by1 = min(cl.y1, cast(int)(max(y0, y1) + pad + 1f));
+        if (bx0 >= bx1 || by0 >= by1)
+            return;
+
+        const vx = x1 - x0;
+        const vy = y1 - y0;
+        const len2 = vx * vx + vy * vy;
+
+        foreach (py; by0 .. by1)
+        {
+            const fy = py + 0.5f;
+            const size_t row = cast(size_t) py * width;
+            foreach (px; bx0 .. bx1)
+            {
+                const fx = px + 0.5f;
+                float t = len2 > 1e-5f ? ((fx - x0) * vx + (fy - y0) * vy) / len2 : 0f;
+                if (t < 0f)
+                    t = 0f;
+                else if (t > 1f)
+                    t = 1f;
+                const cx = x0 + vx * t;
+                const cy = y0 + vy * t;
+                const dx = fx - cx;
+                const dy = fy - cy;
+                const dist = sqrt(dx * dx + dy * dy);
+                const cov = clamp01(halfW - dist + 0.5f);
+                if (cov > 0.002f)
+                    blend(row + px, c, cov);
+            }
+        }
+    }
+
+    /// Anti-aliased stroked circle ring.
+    private void drawCircleStrokeAA(float cx, float cy, float r, float strokeW, ColorRgba c) @trusted @nogc nothrow
+    {
+        if (c.a == 0 || r <= 0)
+            return;
+        const halfW = max(0.5f, strokeW * 0.5f);
+        const pad = r + halfW + 1.5f;
+        const cl = clips[clipDepth - 1];
+        const bx0 = max(cl.x0, cast(int)(cx - pad));
+        const by0 = max(cl.y0, cast(int)(cy - pad));
+        const bx1 = min(cl.x1, cast(int)(cx + pad + 1f));
+        const by1 = min(cl.y1, cast(int)(cy + pad + 1f));
+        if (bx0 >= bx1 || by0 >= by1)
+            return;
+
+        foreach (py; by0 .. by1)
+        {
+            const fy = py + 0.5f;
+            const size_t row = cast(size_t) py * width;
+            foreach (px; bx0 .. bx1)
+            {
+                const fx = px + 0.5f;
+                const dx = fx - cx;
+                const dy = fy - cy;
+                const d = sqrt(dx * dx + dy * dy);
+                const ringDist = d > r ? d - r : r - d;
+                const cov = clamp01(halfW - ringDist + 0.5f);
+                if (cov > 0.002f)
+                    blend(row + px, c, cov);
+            }
+        }
+    }
+
+    private void drawPathStrokeAA(float strokeW, ColorRgba c) @trusted @nogc nothrow
+    {
+        if (pathLen < 2)
+            return;
+        foreach (i; 1 .. pathLen)
+            drawLineAA(pathFltX[i - 1], pathFltY[i - 1], pathFltX[i], pathFltY[i], strokeW, c);
+    }
+
     private static float clamp01(float v) @safe @nogc pure nothrow
     {
         return v < 0 ? 0 : (v > 1 ? 1 : v);
     }
 
-    private void drawText(ref DrawCmd cmd) @trusted @nogc nothrow
+    private void drawText(ref DrawCmd cmd) @trusted nothrow
     {
         if (!cmd.text.length)
             return;
         wchar[4096] buf = void;
         const n = utf8ToUtf16(cmd.text, buf[]);
-        SelectObject(memDc, fontFor(cast(int)(cmd.fontSize + 0.5f), cmd.bold));
+        SelectObject(memDc, fontFor(cast(int)(cmd.fontSize + 0.5f), cmd.bold, cmd.fontFamily));
         SetTextColor(memDc, RGB(cmd.color.r, cmd.color.g, cmd.color.b));
         TextOutW(memDc, cast(int)(cmd.x + 0.5f), cast(int)(cmd.y + 0.5f), buf.ptr, cast(int) n);
         gdiPending = true;
@@ -516,16 +882,6 @@ bool systemPrefersDark() @trusted nothrow
     return value == 0;
 }
 
-extern (Windows) nothrow @nogc
-{
-    alias SetDpiCtxFn = BOOL function(HANDLE);
-    alias GetDpiForWindowFn = UINT function(HWND);
-    alias DwmSetAttrFn = HRESULT function(HWND, DWORD, const(void)*, DWORD);
-    LONG RegGetValueW(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
-    BOOL SetProcessDPIAware();
-    ulong GetTickCount64();
-}
-
 private void enablePerMonitorDpi() @trusted nothrow
 {
     auto user32 = GetModuleHandleW("user32.dll"w.ptr);
@@ -557,16 +913,44 @@ private float dpiScaleFor(HWND hwnd) @trusted nothrow
     return dpi > 0 ? dpi / 96.0f : 1.0f;
 }
 
-private void setDarkTitleBar(HWND hwnd, bool dark) @trusted nothrow
+private __gshared DwmSetAttrFn gDwmSetAttr;
+private __gshared DwmExtendFrameFn gDwmExtend;
+private __gshared bool gDwmResolved;
+
+private void ensureDwm() @trusted nothrow
 {
+    if (gDwmResolved)
+        return;
+    gDwmResolved = true;
     auto dwm = LoadLibraryW("dwmapi.dll"w.ptr);
     if (dwm is null)
         return;
-    auto fn = cast(DwmSetAttrFn) GetProcAddress(dwm, "DwmSetWindowAttribute");
-    if (fn !is null)
+    gDwmSetAttr = cast(DwmSetAttrFn) GetProcAddress(dwm, "DwmSetWindowAttribute");
+    gDwmExtend = cast(DwmExtendFrameFn) GetProcAddress(dwm, "DwmExtendFrameIntoClientArea");
+}
+
+private void setDarkTitleBar(HWND hwnd, bool dark) @trusted nothrow
+{
+    ensureDwm();
+    if (gDwmSetAttr !is null)
     {
         BOOL v = dark ? TRUE : FALSE;
-        fn(hwnd, 20, &v, BOOL.sizeof); // DWMWA_USE_IMMERSIVE_DARK_MODE
+        gDwmSetAttr(hwnd, 20, &v, BOOL.sizeof); // DWMWA_USE_IMMERSIVE_DARK_MODE
+    }
+}
+
+private void enableRimlessDwmShadowAndCorners(HWND hwnd) @trusted nothrow
+{
+    ensureDwm();
+    if (gDwmExtend !is null)
+    {
+        MARGINS_ m = MARGINS_(0, 0, 0, 1);
+        gDwmExtend(hwnd, &m);
+    }
+    if (gDwmSetAttr !is null)
+    {
+        DWORD roundPref = 2; // DWMWCP_ROUND
+        gDwmSetAttr(hwnd, 33, &roundPref, DWORD.sizeof); // DWMWA_WINDOW_CORNER_PREFERENCE
     }
 }
 
@@ -602,6 +986,12 @@ private string keyName(WPARAM vk) @safe pure nothrow
         return "PageDown";
     case VK_F5:
         return "F5";
+    case VK_F12:
+        return "F12";
+    case VK_BROWSER_BACK_:
+        return "BrowserBack";
+    case VK_BROWSER_FORWARD_:
+        return "BrowserForward";
     default:
         return null;
     }
@@ -618,6 +1008,7 @@ final class Win32Host : UiHost
     DuiApp* app;
     HWND hwnd;
     GdiBackend backend;
+    WindowChromeMode chromeMode = WindowChromeMode.rimless;
     float scale = 1;
     float lastX = -1, lastY = -1;
     bool buttonHeld;
@@ -629,6 +1020,12 @@ final class Win32Host : UiHost
     bool delegate(KeyEvent) onKeyPre;
     /// Called when Windows switches between light and dark app mode.
     void delegate(bool dark) onSystemTheme;
+    /// Called after Ctrl++ / Ctrl+- / Ctrl+0 changes `app.dew.userZoom`.
+    void delegate(float zoom) onZoomChanged;
+    /// Optional extra animation predicate (e.g. deep-link highlight pulse) sharing `TIMER_ANIM`.
+    bool delegate(float dtMs) onAnimTick;
+    /// Optional hook run right after layoutTree (e.g. deep-link scroll-to-anchor); return true to re-layout.
+    bool delegate() onPostLayout;
 
     /// >0 while a click/key handler runs (it may open a nested MessageBox loop);
     /// paints then reuse the last frame instead of rebuilding the tree under it.
@@ -636,6 +1033,7 @@ final class Win32Host : UiHost
     private Mutex qLock;
     private void delegate()[] queue;
     private ulong lastFrameTick;
+    private bool inZoomScroll;
 
     this(DuiApp* app) @trusted
     {
@@ -645,9 +1043,16 @@ final class Win32Host : UiHost
         gWin32Host = this;
     }
 
-    /// Create and show the main window. Returns false on failure (logged).
-    bool create(string title, int logicalW, int logicalH) @trusted
+    float effectiveScale() const @safe @nogc nothrow
     {
+        const z = (app !is null && app.dew.userZoom > 0) ? app.dew.userZoom : 1.0f;
+        return scale * z;
+    }
+
+    /// Create and show the main window. Returns false on failure (logged).
+    bool create(string title, int logicalW, int logicalH, WindowChromeMode mode = WindowChromeMode.rimless) @trusted
+    {
+        chromeMode = mode;
         enablePerMonitorDpi();
         installGdiTextMeasure();
         auto hInst = GetModuleHandleW(null);
@@ -687,8 +1092,15 @@ final class Win32Host : UiHost
             SendMessageW(hwnd, WM_SETICON_, ICON_BIG_, cast(LPARAM) wc.hIcon);
             SendMessageW(hwnd, WM_SETICON_, ICON_SMALL_, cast(LPARAM) wc.hIcon);
         }
+        if (chromeMode == WindowChromeMode.rimless)
+        {
+            enableRimlessDwmShadowAndCorners(hwnd);
+            SetWindowPos(hwnd, null, 0, 0, 0, 0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         scale = dpiScaleFor(hwnd);
-        backend.overlayScale = scale;
+        gMeasureScale = effectiveScale();
+        backend.overlayScale = effectiveScale();
         backend.overlays = () @trusted { return scrollThumbs(app.dew.ui.store); };
         app.dew.backend = backend;
         syncSize();
@@ -751,8 +1163,6 @@ final class Win32Host : UiHost
 
     void setClipboard(string text) @trusted
     {
-        import std.utf : toUTF16;
-
         if (!OpenClipboard(hwnd))
             return;
         scope (exit)
@@ -766,6 +1176,156 @@ final class Win32Host : UiHost
         p[0 .. w.length] = w[];
         GlobalUnlock(mem);
         SetClipboardData(CF_UNICODETEXT, mem);
+    }
+
+    bool captureScreenshotPng(out ubyte[] pngBytes, out ubyte[] rgba, out uint w, out uint h) @trusted
+    {
+        if (backend is null)
+            return false;
+        if (!backend.captureRgba(rgba, w, h))
+            return false;
+        pngBytes = encodeRgbaToPng(rgba, w, h);
+        return pngBytes.length > 0;
+    }
+
+    bool copyScreenshotToClipboard(const(ubyte)[] rgba, uint w, uint h) @trusted
+    {
+        if (!rgba.length || w == 0 || h == 0 || rgba.length < cast(size_t) w * h * 4)
+            return false;
+        const size_t pxBytes = cast(size_t) w * h * 4;
+        auto mem = GlobalAlloc(GMEM_MOVEABLE, BITMAPINFOHEADER.sizeof + pxBytes);
+        if (mem is null)
+            return false;
+        auto base = cast(ubyte*) GlobalLock(mem);
+        if (base is null)
+        {
+            GlobalFree(mem);
+            return false;
+        }
+        auto hdr = cast(BITMAPINFOHEADER*) base;
+        *hdr = BITMAPINFOHEADER.init;
+        hdr.biSize = BITMAPINFOHEADER.sizeof;
+        hdr.biWidth = cast(int) w;
+        hdr.biHeight = cast(int) h; // bottom-up DIB for maximum Windows app compatibility
+        hdr.biPlanes = 1;
+        hdr.biBitCount = 32;
+        hdr.biCompression = BI_RGB;
+        hdr.biSizeImage = cast(DWORD) pxBytes;
+
+        auto dst = base + BITMAPINFOHEADER.sizeof;
+        foreach (row; 0 .. h)
+        {
+            const srcY = h - 1 - row;
+            foreach (col; 0 .. w)
+            {
+                const si = (cast(size_t) srcY * w + col) * 4;
+                const di = (cast(size_t) row * w + col) * 4;
+                dst[di + 0] = rgba[si + 2]; // B
+                dst[di + 1] = rgba[si + 1]; // G
+                dst[di + 2] = rgba[si + 0]; // R
+                dst[di + 3] = rgba[si + 3]; // A
+            }
+        }
+        GlobalUnlock(mem);
+
+        if (!OpenClipboard(hwnd))
+        {
+            GlobalFree(mem);
+            return false;
+        }
+        scope (exit)
+            CloseClipboard();
+        EmptyClipboard();
+        return SetClipboardData(CF_DIB, mem) !is null;
+    }
+
+    string browseFolder(string title, string initialDir) @trusted
+    {
+        import std.utf : toUTF8;
+
+        wchar[MAX_PATH] disp = 0;
+        wchar[MAX_PATH] outPath = 0;
+        BROWSEINFOW_ bi;
+        bi.hwndOwner = hwnd;
+        bi.pszDisplayName = disp.ptr;
+        bi.lpszTitle = title.toUTF16z;
+        bi.ulFlags = BIF_RETURNONLYFSDIRS_ | BIF_NEWDIALOGSTYLE_ | BIF_EDITBOX_;
+        auto pidl = SHBrowseForFolderW(&bi);
+        if (pidl is null)
+            return null;
+        scope (exit)
+            CoTaskMemFree(pidl);
+        if (!SHGetPathFromIDListW(pidl, outPath.ptr))
+            return null;
+        size_t n;
+        while (n < outPath.length && outPath[n] != 0)
+            n++;
+        return toUTF8(outPath[0 .. n]);
+    }
+
+    void minimizeWindow() @trusted nothrow
+    {
+        if (hwnd !is null)
+            ShowWindow(hwnd, SW_MINIMIZE);
+    }
+
+    void toggleMaximizeWindow() @trusted nothrow
+    {
+        if (hwnd is null)
+            return;
+        ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+        try
+            syncSize();
+        catch (Exception)
+        {
+        }
+        invalidate();
+    }
+
+    void closeWindow() @trusted nothrow
+    {
+        if (hwnd !is null)
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    }
+
+    bool isWindowMaximized() @trusted nothrow
+    {
+        return hwnd !is null && IsZoomed(hwnd) != 0;
+    }
+
+    float uiZoom() @trusted nothrow
+    {
+        return app !is null ? app.dew.userZoom : 1.0f;
+    }
+
+    void setUiZoom(float z) @trusted
+    {
+        if (app is null)
+            return;
+        app.dew.setUserZoom(z);
+        gMeasureScale = effectiveScale();
+        backend.overlayScale = effectiveScale();
+        syncSize();
+        invalidate();
+        if (onZoomChanged !is null)
+            onZoomChanged(app.dew.userZoom);
+    }
+
+    void toggleInspector() @trusted nothrow
+    {
+        if (app is null)
+            return;
+        app.inspectorEnabled = !app.inspectorEnabled;
+        invalidate();
+    }
+
+    void startAnimTimer() @trusted nothrow
+    {
+        if (hwnd !is null)
+        {
+            lastFrameTick = GetTickCount64();
+            SetTimer(hwnd, TIMER_ANIM, 16, null);
+        }
     }
 
     float viewportWidth() @trusted nothrow
@@ -782,8 +1342,7 @@ final class Win32Host : UiHost
     {
         if (hwnd !is null)
             setDarkTitleBar(hwnd, dark);
-        if (hwnd !is null)
-            SetTimer(hwnd, TIMER_ANIM, 16, null);
+        startAnimTimer();
         invalidate();
     }
 
@@ -811,6 +1370,8 @@ final class Win32Host : UiHost
         GetClientRect(hwnd, &rc);
         const pw = max(1, rc.right - rc.left);
         const ph = max(1, rc.bottom - rc.top);
+        gMeasureScale = effectiveScale();
+        backend.overlayScale = effectiveScale();
         app.dew.syncFromFramebuffer(pw, ph, ScaleFactor.uniform(scale));
         app.requestRebuild();
     }
@@ -841,9 +1402,12 @@ final class Win32Host : UiHost
     {
         if (app.needsRebuild)
         {
+            gMeasureScale = effectiveScale();
             app.rebuild();
             fixIntrinsicSizes(app.dew.ui.store, app.dew.root);
             layoutTree(app.dew.ui.store, app.dew.root, app.dew.width, app.dew.height);
+            if (onPostLayout !is null && onPostLayout())
+                layoutTree(app.dew.ui.store, app.dew.root, app.dew.width, app.dew.height);
             if (clampScrollAreas(app.dew.ui.store))
                 layoutTree(app.dew.ui.store, app.dew.root, app.dew.width, app.dew.height);
             if (lastX >= 0)
@@ -871,11 +1435,10 @@ final class Win32Host : UiHost
             lastFrameTick = t;
             backend.clearColor = app.theme.current.colors.windowBackground;
             backend.overlayColor = app.theme.current.colors.tertiaryLabel;
+            backend.overlayScale = effectiveScale();
             backend.target = dc;
             app.frame(app.theme.animating ? (dt > 64 ? 64 : dt) : 0);
             backend.target = null;
-            if (!app.theme.animating)
-                KillTimer(hwnd, TIMER_ANIM);
         }
         catch (Throwable e)
         {
@@ -897,7 +1460,6 @@ final class Win32Host : UiHost
         app.pointer(ev);
         if (ev.phase == PointerPhase.Up)
         {
-            // dew only fires onClick for Button/CheckBox; route clicks on other clickable nodes.
             auto hit = hitInteractive(app.dew.ui.store, app.dew.root, ev.x, ev.y, ev);
             if (hit.valid && hit == downNode)
             {
@@ -920,6 +1482,11 @@ final class Win32Host : UiHost
         dispatchDepth++;
         scope (exit)
             dispatchDepth--;
+        if (ev.phase == KeyPhase.Down && ev.key == "F12")
+        {
+            toggleInspector();
+            return;
+        }
         if (onKeyPre !is null && onKeyPre(ev))
         {
             app.requestRebuild();
@@ -953,7 +1520,6 @@ final class Win32Host : UiHost
             text = toUTF8(p[0 .. n]);
             GlobalUnlock(h);
         }
-        import std.utf : byDchar;
         import std.conv : to;
 
         dispatchDepth++;
@@ -992,10 +1558,76 @@ final class Win32Host : UiHost
         return true;
     }
 
+    private LRESULT rimlessHitTest(LPARAM lp) @trusted
+    {
+        POINT pt = POINT(cast(short) LOWORD(lp), cast(short) HIWORD(lp));
+        RECT wr;
+        GetWindowRect(hwnd, &wr);
+
+        if (!IsZoomed(hwnd))
+        {
+            const border = max(5, cast(int)(6 * scale));
+            const left = pt.x < wr.left + border;
+            const right = pt.x >= wr.right - border;
+            const top = pt.y < wr.top + border;
+            const bottom = pt.y >= wr.bottom - border;
+            if (top && left)
+                return HTTOPLEFT_;
+            if (top && right)
+                return HTTOPRIGHT_;
+            if (bottom && left)
+                return HTBOTTOMLEFT_;
+            if (bottom && right)
+                return HTBOTTOMRIGHT_;
+            if (left)
+                return HTLEFT_;
+            if (right)
+                return HTRIGHT_;
+            if (top)
+                return HTTOP_;
+            if (bottom)
+                return HTBOTTOM_;
+        }
+
+        POINT cpt = pt;
+        ScreenToClient(hwnd, &cpt);
+        layoutForInput();
+        const eff = effectiveScale();
+        const lx = cpt.x / eff;
+        const ly = cpt.y / eff;
+        const role = hitTestWindowRole(app.dew.ui.store, app.dew.root, lx, ly);
+        if (role == HitTestRole.caption)
+            return HTCAPTION_;
+        return HTCLIENT_;
+    }
+
     package LRESULT handle(UINT msg, WPARAM wp, LPARAM lp) @trusted
     {
         switch (msg)
         {
+        case WM_NCCALCSIZE_:
+            if (chromeMode == WindowChromeMode.rimless && wp != 0)
+            {
+                if (IsZoomed(hwnd))
+                {
+                    auto p = cast(NCCALCSIZE_PARAMS*) lp;
+                    auto mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST_);
+                    MONITORINFO_ mi;
+                    mi.cbSize = MONITORINFO_.sizeof;
+                    if (mon !is null && GetMonitorInfoW(mon, &mi))
+                        p.rgrc[0] = mi.rcWork;
+                }
+                return 0;
+            }
+            break;
+        case WM_NCACTIVATE_:
+            if (chromeMode == WindowChromeMode.rimless)
+                return TRUE;
+            break;
+        case WM_NCHITTEST_:
+            if (chromeMode == WindowChromeMode.rimless)
+                return rimlessHitTest(lp);
+            break;
         case WM_PAINT:
             paint();
             return 0;
@@ -1011,7 +1643,6 @@ final class Win32Host : UiHost
         case WM_DPICHANGED_:
             {
                 scale = HIWORD(wp) / 96.0f;
-                backend.overlayScale = scale;
                 auto r = cast(RECT*) lp;
                 SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top,
                     SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1029,8 +1660,9 @@ final class Win32Host : UiHost
                     tme.hwndTrack = hwnd;
                     TrackMouseEvent(&tme);
                 }
-                const x = cast(short) LOWORD(lp) / scale;
-                const y = cast(short) HIWORD(lp) / scale;
+                const eff = effectiveScale();
+                const x = cast(short) LOWORD(lp) / eff;
+                const y = cast(short) HIWORD(lp) / eff;
                 onPointer(mouseMove(x, y, buttonHeld));
             }
             return 0;
@@ -1043,20 +1675,88 @@ final class Win32Host : UiHost
         case WM_LBUTTONDBLCLK:
             SetCapture(hwnd);
             buttonHeld = true;
-            onPointer(mouseDown(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale));
+            {
+                const eff = effectiveScale();
+                onPointer(mouseDown(cast(short) LOWORD(lp) / eff, cast(short) HIWORD(lp) / eff));
+            }
             return 0;
         case WM_LBUTTONUP:
             ReleaseCapture();
             buttonHeld = false;
-            onPointer(mouseUp(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale));
+            {
+                const eff = effectiveScale();
+                onPointer(mouseUp(cast(short) LOWORD(lp) / eff, cast(short) HIWORD(lp) / eff));
+            }
             return 0;
+        case WM_XBUTTONDOWN_:
+            return TRUE;
+        case WM_XBUTTONUP_:
+            {
+                const eff = effectiveScale();
+                const x = cast(short) LOWORD(lp) / eff;
+                const y = cast(short) HIWORD(lp) / eff;
+                const xb = HIWORD(wp);
+                if (xb == 1)
+                {
+                    dispatchDepth++;
+                    scope (exit)
+                        dispatchDepth--;
+                    if (app.pointer(mouseBack(x, y)))
+                    {
+                        app.requestRebuild();
+                        invalidate();
+                    }
+                    return TRUE;
+                }
+                if (xb == 2)
+                {
+                    dispatchDepth++;
+                    scope (exit)
+                        dispatchDepth--;
+                    if (app.pointer(mouseForward(x, y)))
+                    {
+                        app.requestRebuild();
+                        invalidate();
+                    }
+                    return TRUE;
+                }
+            }
+            break;
+        case WM_APPCOMMAND_:
+            {
+                const cmd = cast(int)((HIWORD(lp)) & ~0xF000);
+                if (cmd == APPCOMMAND_BROWSER_BACKWARD_ || cmd == APPCOMMAND_BROWSER_FORWARD_)
+                {
+                    dispatchDepth++;
+                    scope (exit)
+                        dispatchDepth--;
+                    auto ev = cmd == APPCOMMAND_BROWSER_BACKWARD_ ? mouseBack(0, 0) : mouseForward(0, 0);
+                    if (app.pointer(ev))
+                    {
+                        app.requestRebuild();
+                        invalidate();
+                        return TRUE;
+                    }
+                }
+            }
+            break;
         case WM_MOUSEWHEEL:
             {
+                const ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+                const delta = cast(short) HIWORD(wp);
+                if (ctrl)
+                {
+                    if (delta > 0)
+                        setUiZoom(uiZoom() + DewZoomStep);
+                    else if (delta < 0)
+                        setUiZoom(uiZoom() - DewZoomStep);
+                    return 0;
+                }
                 POINT pt = POINT(cast(short) LOWORD(lp), cast(short) HIWORD(lp));
                 ScreenToClient(hwnd, &pt);
-                const delta = cast(short) HIWORD(wp);
+                const eff = effectiveScale();
                 layoutForInput();
-                if (wheelScroll(app.dew.ui.store, pt.x / scale, pt.y / scale, -delta / 120.0f * 48f))
+                if (wheelScroll(app.dew.ui.store, pt.x / eff, pt.y / eff, -delta / 120.0f * 48f))
                 {
                     app.requestRebuild();
                     invalidate();
@@ -1064,7 +1764,7 @@ final class Win32Host : UiHost
             }
             return 0;
         case WM_SETCURSOR:
-            if (LOWORD(lp) == HTCLIENT)
+            if (LOWORD(lp) == HTCLIENT_)
                 return setCursorForHover() ? 1 : 0;
             break;
         case WM_KEYDOWN:
@@ -1073,10 +1773,33 @@ final class Win32Host : UiHost
                 const ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
                 const shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
                 const alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
-                if (ctrl && wp == 'V')
+                if (ctrl && !alt)
                 {
-                    pasteClipboard();
-                    return 0;
+                    if (wp == 'V')
+                    {
+                        pasteClipboard();
+                        return 0;
+                    }
+                    if (wp == VK_OEM_PLUS_ || wp == VK_ADD)
+                    {
+                        setUiZoom(uiZoom() + DewZoomStep);
+                        return 0;
+                    }
+                    if (wp == VK_OEM_MINUS_ || wp == VK_SUBTRACT)
+                    {
+                        setUiZoom(uiZoom() - DewZoomStep);
+                        return 0;
+                    }
+                    if (wp == '0' || wp == VK_NUMPAD0)
+                    {
+                        setUiZoom(1.0f);
+                        return 0;
+                    }
+                    if (shift && wp == 'I')
+                    {
+                        toggleInspector();
+                        return 0;
+                    }
                 }
                 auto name = keyName(wp);
                 if (name !is null)
@@ -1088,7 +1811,7 @@ final class Win32Host : UiHost
                     ev.ctrl = ctrl;
                     ev.alt = alt;
                     if (ev.phase == KeyPhase.Repeat && name == "Backspace")
-                        ev.phase = KeyPhase.Down; // dew fields only edit on Down
+                        ev.phase = KeyPhase.Down;
                     onKey(ev);
                     return 0;
                 }
@@ -1096,6 +1819,9 @@ final class Win32Host : UiHost
             break;
         case WM_CHAR:
             {
+                const ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+                if (ctrl)
+                    return 0;
                 const wc = cast(wchar) wp;
                 if (wc >= 0xD800 && wc < 0xDC00)
                 {
@@ -1121,10 +1847,15 @@ final class Win32Host : UiHost
         case WM_TIMER:
             if (wp == TIMER_ANIM)
             {
-                if (app.theme.animating)
+                const bool moreExtra = onAnimTick !is null && onAnimTick(16f);
+                if (app.theme.animating || moreExtra)
                     invalidate();
                 else
+                {
+                    if (app.needsRebuild)
+                        invalidate();
                     KillTimer(hwnd, TIMER_ANIM);
+                }
             }
             else if (wp == TIMER_TICK && onTick !is null)
             {
@@ -1153,6 +1884,19 @@ final class Win32Host : UiHost
                 auto mmi = cast(MINMAXINFO*) lp;
                 mmi.ptMinTrackSize.x = cast(int)(720 * scale);
                 mmi.ptMinTrackSize.y = cast(int)(480 * scale);
+                if (chromeMode == WindowChromeMode.rimless)
+                {
+                    auto mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST_);
+                    MONITORINFO_ mi;
+                    mi.cbSize = MONITORINFO_.sizeof;
+                    if (mon !is null && GetMonitorInfoW(mon, &mi))
+                    {
+                        mmi.ptMaxPosition.x = mi.rcWork.left - mi.rcMonitor.left;
+                        mmi.ptMaxPosition.y = mi.rcWork.top - mi.rcMonitor.top;
+                        mmi.ptMaxSize.x = mi.rcWork.right - mi.rcWork.left;
+                        mmi.ptMaxSize.y = mi.rcWork.bottom - mi.rcWork.top;
+                    }
+                }
             }
             return 0;
         case WM_CLOSE:
@@ -1168,6 +1912,8 @@ final class Win32Host : UiHost
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
 }
+
+private enum float DewZoomStep = 0.1f;
 
 private extern (Windows) LRESULT wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) nothrow
 {

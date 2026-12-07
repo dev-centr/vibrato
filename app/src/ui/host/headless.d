@@ -12,6 +12,9 @@ final class HeadlessHost : UiHost
     bool dirty = true;
     string[] messages; /// title: body of every message box shown
     float width = 1280, height = 820;
+    float zoom = 1.0f;
+    bool maximized;
+    bool inspector;
 
     this() @trusted
     {
@@ -61,6 +64,61 @@ final class HeadlessHost : UiHost
 
     void themeChanged(bool dark) @trusted nothrow
     {
+    }
+
+    bool captureScreenshotPng(out ubyte[] pngBytes, out ubyte[] rgba, out uint w, out uint h) @trusted
+    {
+        import dew.screenshot : encodeRgbaToPng;
+
+        w = 32;
+        h = 20;
+        rgba.length = w * h * 4;
+        rgba[] = 200;
+        pngBytes = encodeRgbaToPng(rgba, w, h);
+        return pngBytes.length > 0;
+    }
+
+    bool copyScreenshotToClipboard(const(ubyte)[] rgba, uint w, uint h) @trusted
+    {
+        return rgba.length > 0 && w > 0 && h > 0;
+    }
+
+    string browseFolder(string title, string initialDir) @trusted
+    {
+        return initialDir;
+    }
+
+    void minimizeWindow() @trusted nothrow
+    {
+    }
+
+    void toggleMaximizeWindow() @trusted nothrow
+    {
+        maximized = !maximized;
+    }
+
+    void closeWindow() @trusted nothrow
+    {
+    }
+
+    bool isWindowMaximized() @trusted nothrow
+    {
+        return maximized;
+    }
+
+    float uiZoom() @trusted nothrow
+    {
+        return zoom;
+    }
+
+    void setUiZoom(float z) @trusted
+    {
+        zoom = z;
+    }
+
+    void toggleInspector() @trusted nothrow
+    {
+        inspector = !inspector;
     }
 
     /// Run queued UI-thread callbacks. Returns how many ran.

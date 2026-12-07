@@ -21,6 +21,22 @@ interface UiHost
     float viewportHeight() @trusted nothrow;
     /// Re-apply the OS window chrome after a theme switch (title bar dark mode).
     void themeChanged(bool dark) @trusted nothrow;
+    /// Capture current rendered client area to PNG + RGBA8.
+    bool captureScreenshotPng(out ubyte[] pngBytes, out ubyte[] rgba, out uint w, out uint h) @trusted;
+    /// Copy an RGBA8 screenshot image to the system clipboard.
+    bool copyScreenshotToClipboard(const(ubyte)[] rgba, uint w, uint h) @trusted;
+    /// Native OS folder picker dialog; returns empty string when cancelled.
+    string browseFolder(string title, string initialDir) @trusted;
+    /// Window frame controls for rimless mode.
+    void minimizeWindow() @trusted nothrow;
+    void toggleMaximizeWindow() @trusted nothrow;
+    void closeWindow() @trusted nothrow;
+    bool isWindowMaximized() @trusted nothrow;
+    /// User UI zoom factor (`1.0` = 100%).
+    float uiZoom() @trusted nothrow;
+    void setUiZoom(float z) @trusted;
+    /// Toggle live layout/overflow inspector overlay (`F12`).
+    void toggleInspector() @trusted nothrow;
 }
 
 private __gshared UiHost gHost;
@@ -134,4 +150,61 @@ float uiViewportWidth() @trusted nothrow
 float uiViewportHeight() @trusted nothrow
 {
     return gHost !is null ? gHost.viewportHeight() : 800;
+}
+
+bool uiCaptureScreenshotPng(out ubyte[] pngBytes, out ubyte[] rgba, out uint w, out uint h) @trusted
+{
+    if (gHost !is null)
+        return gHost.captureScreenshotPng(pngBytes, rgba, w, h);
+    return false;
+}
+
+bool uiCopyScreenshotToClipboard(const(ubyte)[] rgba, uint w, uint h) @trusted
+{
+    return gHost !is null ? gHost.copyScreenshotToClipboard(rgba, w, h) : false;
+}
+
+string uiBrowseFolder(string title, string initialDir) @trusted
+{
+    return gHost !is null ? gHost.browseFolder(title, initialDir) : null;
+}
+
+void uiMinimizeWindow() @trusted nothrow
+{
+    if (gHost !is null)
+        gHost.minimizeWindow();
+}
+
+void uiToggleMaximizeWindow() @trusted nothrow
+{
+    if (gHost !is null)
+        gHost.toggleMaximizeWindow();
+}
+
+void uiCloseWindow() @trusted nothrow
+{
+    if (gHost !is null)
+        gHost.closeWindow();
+}
+
+bool uiIsWindowMaximized() @trusted nothrow
+{
+    return gHost !is null ? gHost.isWindowMaximized() : false;
+}
+
+float uiZoom() @trusted nothrow
+{
+    return gHost !is null ? gHost.uiZoom() : 1.0f;
+}
+
+void uiSetZoom(float z) @trusted
+{
+    if (gHost !is null)
+        gHost.setUiZoom(z);
+}
+
+void uiToggleInspector() @trusted nothrow
+{
+    if (gHost !is null)
+        gHost.toggleInspector();
 }

@@ -30,13 +30,13 @@ Widget TopologySpine(ref AIStackDomainPack pack, const ref AIStackTopologyState 
     {
         auto nodes = nodesForRole(state, role.id);
         const rid = role.id;
-        Widget[] k = [Label(role.title, LabelStyle.headline)];
+        Widget[] k = [Label(role.title, LabelStyle.headline).wrap(true)];
         if (role.memoryBin.length)
-            k ~= Label(role.memoryBin, LabelStyle.caption);
+            k ~= Label(role.memoryBin, LabelStyle.caption).wrap(true);
         foreach (n; nodes)
         {
             const nid = n.id;
-            k ~= ClickRow(Col(Label(n.label.length ? n.label : n.productId),
+            k ~= ClickRow(Col(Label(n.label.length ? n.label : n.productId).wrap(true),
                 Label(n.primary ? "primary" : "alternative", LabelStyle.caption)).spacing(2),
                 nid == selectedNodeId, () @trusted { onHit(CanvasHit(CanvasHit.Kind.node, rid, nid)); });
         }
