@@ -1,0 +1,18 @@
+= 2026-12-06
+
+== Vibrato product mark
+
+=== Why
+
+Vibrato reused generic window chrome without a product silhouette. The mark
+should read as both oscillation (vibrato) and a cursive **V**.
+
+=== What changed
+
+* SVG family under `app/assets/icons/`: `vibrato-glyph.svg`, `vibrato-mark.svg`,
+  `vibrato-glyph-mono.svg`, and multi-size `vibrato.ico`.
+* Geometry: 1.25 sine periods with the trough centered so the small-size
+  silhouette is a cursive V.
+* Win32 loads `vibrato.ico` beside the exe (dev: `assets/icons/`); packaging
+  embeds the icon into `Vibrato.exe` and ships the file for the installer.
+* Build stamp `vibrato-version.txt` → **0.2.1**.

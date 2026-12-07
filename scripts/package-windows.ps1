@@ -57,6 +57,13 @@ Require-File $HelpersdPath "helpersd.exe"
 Require-File $LicensePath "LICENSE"
 Require-File $NsiPath "NSIS script"
 
+$icoPath = Join-Path $root "app\assets\icons\vibrato.ico"
+if (Test-Path -LiteralPath $icoPath -PathType Leaf) {
+    & (Join-Path $PSScriptRoot "set-exe-icon.ps1") -ExePath $ExePath -IcoPath $icoPath
+} else {
+    Write-Warning "vibrato.ico missing; shipping without embedded PE icon"
+}
+
 $payload = Join-Path $DistDir "payload"
 $portableFolder = Join-Path $DistDir "Vibrato-windows-x64"
 $upload = Join-Path $DistDir "upload"
@@ -83,6 +90,7 @@ Copy-Item -LiteralPath $LicensePath -Destination (Join-Path $payload "LICENSE")
 # Bundled data the exe loads from its own folder (installed exe never depends on getcwd()).
 # Keep in sync with installFiles in app/src/modules/infra/self_update.d and Vibrato.nsi.
 $assetCopies = @(
+    @{ Src = "app\assets\icons\vibrato.ico"; Dest = "vibrato.ico" },
     @{ Src = "app\src\modules\cli_tools\fallback-tools.json"; Dest = "fallback-tools.json" },
     @{ Src = "app\src\modules\toolchain_advisor\fallback-advisor.sdl"; Dest = "fallback-advisor.sdl" },
     @{ Src = "app\src\modules\toolchain_advisor\fallback-advisor.json"; Dest = "fallback-advisor.json" },

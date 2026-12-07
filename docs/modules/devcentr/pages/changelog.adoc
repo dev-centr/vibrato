@@ -2,6 +2,12 @@
 
 == 2026-12-06
 
+=== Vibrato product mark
+
+* Product logo is a 1.25-period sine wave with a centered trough (cursive V): glyph, app tile, and mono SVGs plus `vibrato.ico`.
+* Window and installer use the mark; version **0.2.1**.
+* Detail: xref:changelog-details/2026-12-06 - vibrato-logo.adoc[Vibrato product mark].
+
 === Layout metrics and chrome icons
 
 * Shared layout constants and pane wrap helpers fix cramped master/detail copy.

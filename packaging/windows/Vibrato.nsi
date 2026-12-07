@@ -31,6 +31,12 @@ SetCompressor lzma
 ShowInstDetails show
 
 !define MUI_ABORTWARNING
+!ifndef MUI_ICON
+  !define MUI_ICON "${PAYLOAD_DIR}\vibrato.ico"
+!endif
+!ifndef MUI_UNICON
+  !define MUI_UNICON "${PAYLOAD_DIR}\vibrato.ico"
+!endif
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -46,6 +52,7 @@ Section "Install"
   SetOutPath "$INSTDIR"
   File "${PAYLOAD_DIR}\Vibrato.exe"
   File /nonfatal "${PAYLOAD_DIR}\helpersd.exe"
+  File /nonfatal "${PAYLOAD_DIR}\vibrato.ico"
   File /nonfatal "${PAYLOAD_DIR}\LICENSE"
   File /nonfatal "${PAYLOAD_DIR}\fallback-tools.json"
   File /nonfatal "${PAYLOAD_DIR}\fallback-advisor.sdl"

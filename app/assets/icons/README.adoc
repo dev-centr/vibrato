@@ -1,4 +1,18 @@
-= Vibrato chrome icons (Themed SVG)
+= Vibrato icons
+
+== Product mark
+
+| File | Role |
+| --- | --- |
+| `vibrato-glyph.svg` | Isolated sine-wave V (transparent) |
+| `vibrato-mark.svg` | Same glyph on a rounded slate tile |
+| `vibrato-glyph-mono.svg` | `currentColor` badge path |
+| `vibrato.ico` | Windows window / PE / installer icon |
+
+The wave spans **1.25 periods** with the **trough centered** so it reads as a
+cursive **V** at 32px.
+
+== Chrome icons (Themed SVG)
 
 Canonical chrome artwork for DevCentr Vibrato uses the
 https://github.com/dev-centr/themed-svg[`@devcentr/themed-svg`] contract:

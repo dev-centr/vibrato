@@ -196,6 +196,7 @@ bool runningFromInstallDir()
 immutable string[2][] installFiles = [
     ["Vibrato.exe", "Vibrato.exe"],
     ["helpersd.exe", "helpersd.exe"],
+    ["vibrato.ico", "assets/icons/vibrato.ico"],
     ["LICENSE", "../LICENSE"],
     ["fallback-tools.json", "src/modules/cli_tools/fallback-tools.json"],
     ["fallback-advisor.sdl", "src/modules/toolchain_advisor/fallback-advisor.sdl"],

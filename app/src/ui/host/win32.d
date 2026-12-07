@@ -12,13 +12,50 @@ version (Windows):
 import core.sys.windows.windows;
 import core.sync.mutex : Mutex;
 import std.algorithm : max, min;
+import std.file : exists, thisExePath;
 import std.math : sqrt;
+import std.path : buildPath, dirName;
 import std.utf : toUTF16z;
 
 import dui;
 import ui.context;
 import ui.kit;
 import modules.infra.logging : logError, logInfo, logWarning;
+
+private enum UINT IMAGE_ICON_ = 1;
+private enum UINT LR_LOADFROMFILE_ = 0x0010;
+private enum UINT LR_DEFAULTSIZE_ = 0x0040;
+private enum UINT WM_SETICON_ = 0x0080;
+private enum WPARAM ICON_SMALL_ = 0;
+private enum WPARAM ICON_BIG_ = 1;
+
+/// Prefer packaged / checkout `vibrato.ico`, then PE resource 1, then stock app icon.
+private HICON loadAppIcon(HINSTANCE hInst) @trusted nothrow
+{
+    try
+    {
+        const exeDir = dirName(thisExePath());
+        foreach (cand; [
+            buildPath(exeDir, "vibrato.ico"),
+            buildPath(exeDir, "assets", "icons", "vibrato.ico"),
+        ])
+        {
+            if (!exists(cand))
+                continue;
+            auto h = cast(HICON) LoadImageW(null, cand.toUTF16z, IMAGE_ICON_, 0, 0,
+                LR_LOADFROMFILE_ | LR_DEFAULTSIZE_);
+            if (h !is null)
+                return h;
+        }
+    }
+    catch (Exception)
+    {
+    }
+    auto res = LoadIconW(hInst, MAKEINTRESOURCEW(1));
+    if (res !is null)
+        return res;
+    return LoadIconW(null, IDI_APPLICATION);
+}
 
 pragma(lib, "user32");
 pragma(lib, "gdi32");
@@ -620,9 +657,8 @@ final class Win32Host : UiHost
         wc.lpfnWndProc = &wndProc;
         wc.hInstance = hInst;
         wc.hCursor = LoadCursorW(null, IDC_ARROW);
-        wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1));
-        if (wc.hIcon is null)
-            wc.hIcon = LoadIconW(null, IDI_APPLICATION);
+        wc.hIcon = loadAppIcon(hInst);
+        wc.hIconSm = wc.hIcon;
         wc.hbrBackground = null;
         wc.lpszClassName = "DevCentrVibratoMainWindow"w.ptr;
         if (!RegisterClassExW(&wc))
@@ -645,6 +681,11 @@ final class Win32Host : UiHost
         {
             logError("CreateWindowExW failed: " ~ errText());
             return false;
+        }
+        if (wc.hIcon !is null)
+        {
+            SendMessageW(hwnd, WM_SETICON_, ICON_BIG_, cast(LPARAM) wc.hIcon);
+            SendMessageW(hwnd, WM_SETICON_, ICON_SMALL_, cast(LPARAM) wc.hIcon);
         }
         scale = dpiScaleFor(hwnd);
         backend.overlayScale = scale;
