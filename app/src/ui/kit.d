@@ -22,6 +22,30 @@ private __gshared ThemeTokens gTokens;
 private __gshared float gContentWidth = 900;
 private __gshared bool[uint] gKeepAuto;
 
+/// Shared layout metrics (logical px). Keep chrome and wrap math in one place.
+enum float pagePaddingPx = 24f;
+enum float sidebarWidthPx = 228f;
+enum float chromeHorizontalInsetPx = 56f;
+enum float modalHorizontalInsetPx = 48f;
+enum float masterDetailBreakpointPx = 900f;
+enum float masterDetailGapPx = 16f;
+enum float topBarHeightPx = 48f;
+enum float statusBarHeightPx = 32f;
+enum float fieldHeightPx = 32f;
+
+/// Wrap width inside a master/detail pane of known pixel width.
+float wrapInPane(float paneWidth, float innerPad = 40f) @safe @nogc pure nothrow
+{
+    const w = paneWidth - innerPad;
+    return w > 80f ? w : 80f;
+}
+
+/// Wrap width for the detail column beside a fixed-width list.
+float wrapBesideList(float listWidth, float gap = masterDetailGapPx, float innerPad = 40f) @trusted nothrow
+{
+    return wrapInPane(contentWidth() - listWidth - gap, innerPad);
+}
+
 /// One wheel-scrollable region registered during the current build.
 struct ScrollArea
 {
@@ -510,7 +534,7 @@ Widget Field(State!string* text, const(char)[] placeholder = "", void delegate()
     return TextField(text.value)
         .placeholder(placeholder)
         .width(Length.percent(100))
-        .height(32)
+        .height(fieldHeightPx)
         .focusable()
         .onKey((KeyEvent ev) @trusted {
             if (ev.phase != KeyPhase.Down)
