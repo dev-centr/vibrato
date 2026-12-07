@@ -140,8 +140,11 @@ jobs:
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # First listing must be created in microsoft/winget-pkgs before this action can update.
+      # Keep the job non-blocking so Release CI stays green while Windows assets ship.
       - name: Submit to microsoft/winget-pkgs
         if: steps.gate.outputs.ok == 'true'
+        continue-on-error: true
         uses: vedantmgoyal9/winget-releaser@v2
         with:
           identifier: DevCentr.Vibrato
