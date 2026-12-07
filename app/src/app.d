@@ -320,10 +320,13 @@ class DevCenterApp
                     uiMessage("Check for Updates", "Could not reach GitHub Releases.\n\n" ~ rc.error);
                 return;
             }
-            updateStatus = rc.newer ? "Update available: " ~ rc.latestTag : "Up to date (" ~ vibratoVersion ~ ")";
+            if (updatesDisabledByPolicy() && rc.error.length)
+                updateStatus = rc.error;
+            else
+                updateStatus = rc.newer ? "Update available: " ~ rc.latestTag : "Up to date (" ~ vibratoVersion ~ ")";
             if (manual && !rc.newer)
                 uiMessage("Check for Updates", "DevCentr Vibrato " ~ vibratoVersion ~ " is the latest release.");
-            else if (manual && rc.newer)
+            else if (rc.newer)
                 offerUpdate();
         });
         // Template cache refresh used to live on this button; keep it for manual checks.
@@ -335,6 +338,25 @@ class DevCenterApp
     {
         if (!update.newer)
             return;
+        if (updatesDisabledByPolicy())
+        {
+            uiMessage("Updates disabled", "VIBRATO_UPDATE_POLICY (or UpdatePolicy) is set to disabled.");
+            return;
+        }
+        if (update.channel == InstallChannel.winget)
+        {
+            if (uiConfirm("Update available", "DevCentr Vibrato " ~ update.latestTag
+                    ~ " is available (running " ~ vibratoVersion
+                    ~ ").\n\nThis install is managed by WinGet. Run winget upgrade now?"))
+            {
+                updateStatus = "Starting winget upgrade…";
+                if (launchDetached(["winget", "upgrade", "-e", "--id", wingetPackageId, "--disable-interactivity"]))
+                    uiMessage("Update", "WinGet upgrade started. Vibrato may close when the new package installs.");
+                else
+                    uiMessage("Update", "Could not start winget. Try:\nwinget upgrade -e --id DevCentr.Vibrato");
+            }
+            return;
+        }
         if (!update.setupUrl.length)
         {
             if (uiConfirm("Update available", "DevCentr Vibrato " ~ update.latestTag
@@ -343,7 +365,8 @@ class DevCenterApp
             return;
         }
         if (!uiConfirm("Update available", "DevCentr Vibrato " ~ update.latestTag
-                ~ " is available (running " ~ vibratoVersion ~ ").\n\nDownload and run the installer now?"))
+                ~ " is available (running " ~ vibratoVersion
+                ~ ").\n\nDownload, verify, and run the installer now?\nVibrato will quit so the installer can replace its files."))
             return;
         updateStatus = "Downloading " ~ update.setupName ~ "…";
         string path, err;
@@ -372,6 +395,58 @@ class DevCenterApp
                 uiMessage("Update", "Could not start the installer. It was saved to:\n" ~ path);
             }
         });
+    }
+
+    void showAboutDialog()
+    {
+        import modules.infra.logging : currentLogPath;
+
+        string channelLabel(InstallChannel c)
+        {
+            final switch (c)
+            {
+            case InstallChannel.direct:
+                return "direct / NSIS";
+            case InstallChannel.winget:
+                return "winget";
+            case InstallChannel.portable:
+                return "portable / dev";
+            case InstallChannel.unknown:
+                return "unknown";
+            }
+        }
+
+        const ch = update.ok ? update.channel : detectInstallChannel();
+        string body = "DevCentr Vibrato " ~ vibratoVersion
+            ~ "\nChannel: " ~ channelLabel(ch)
+            ~ "\nUpdate status: " ~ (updateStatus.length ? updateStatus : "not checked yet")
+            ~ "\n\nDocs: https://docs.devcentr.org"
+            ~ "\nReleases: " ~ releasesPageUrl
+            ~ "\nLog: " ~ currentLogPath();
+        uiMessage("About DevCentr Vibrato", body);
+    }
+
+    void openHelp()
+    {
+        openUrlInBrowser("https://docs.devcentr.org");
+    }
+
+    void openLogFolder()
+    {
+        import modules.infra.logging : currentLogPath;
+        import modules.infra.os_open : openPath;
+        import std.path : dirName;
+
+        auto p = currentLogPath();
+        if (p.length)
+            openPath(dirName(p));
+        else
+            uiMessage("Logs", "No log file yet.");
+    }
+
+    void reportIssue()
+    {
+        openUrlInBrowser("https://github.com/dev-centr/vibrato/issues/new");
     }
 
     void installSelfInteractive()
@@ -666,6 +741,10 @@ class DevCenterApp
         kids ~= Btn("Appearance", () @trusted { showAppearanceSettingsDialog(dataRootPath); }, ButtonVariant.plain);
         kids ~= Btn(updateChecking ? "Checking…" : "Check for Updates", () @trusted { checkForUpdatesAsync(true); },
             ButtonVariant.bordered, updateChecking);
+        kids ~= Btn("Help", () @trusted { openHelp(); }, ButtonVariant.plain);
+        kids ~= Btn("About", () @trusted { showAboutDialog(); }, ButtonVariant.plain);
+        kids ~= Btn("Logs", () @trusted { openLogFolder(); }, ButtonVariant.plain);
+        kids ~= Btn("Report issue", () @trusted { reportIssue(); }, ButtonVariant.plain);
         kids ~= themedIconButton(isDark ? ChromeIcon.sun : ChromeIcon.moon, () @trusted { toggleTheme(); });
         return hintSurface(HStack(kids).spacing(6).padding(8).height(topBarHeightPx).alignItems(AlignItems.Center)
             .width(Length.percent(100)), SurfaceRole.toolbar);

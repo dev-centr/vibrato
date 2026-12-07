@@ -1,0 +1,24 @@
+= 2026-12-06
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Mark padding and autoupdate feed
+
+=== Why
+
+The product mark filled the tile edge-to-edge after the maximized wave pass.
+Desktop Band A also expects a stable update feed, hash verification, channel
+awareness for WinGet installs, and discoverable About / Help / logs.
+
+=== What changed
+
+* App tile wave scaled to ~90% of the previous maximized inset; `vibrato.ico`
+  regenerated from the dark mark.
+* Update check prefers `releases/latest/download/latest.json`, falls back to the
+  GitHub Releases API, verifies setup SHA-256 when published, and skips
+  self-replace on WinGet installs (`winget upgrade` instead).
+* Packaging emits `latest.json` beside `SHA256SUMS`. Policy env
+  `VIBRATO_UPDATE_POLICY=disabled` (or `UpdatePolicy`) skips checks.
+* Startup offers an update when a newer release is available. Top bar adds About,
+  Help, Logs, and Report issue.
+* Version **0.2.3**.

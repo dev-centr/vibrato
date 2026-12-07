@@ -42,6 +42,9 @@ Commit the workflow. GitHub Actions is on by default for this repo. `GITHUB_TOKE
 
 | `SHA256SUMS`
 | SHA-256 of the files above.
+
+| `latest.json`
+| Stable update feed (version, setup URL, SHA-256). Mirrored on the marketing site at `https://devcentr.org/updates/vibrato/latest.json`.
 |===
 
 == Pins

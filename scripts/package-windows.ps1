@@ -215,9 +215,35 @@ $lines = foreach ($file in $releaseFiles) {
 }
 Set-Content -LiteralPath $sums -Value $lines -Encoding ascii
 
+$setupHash = ((Get-FileHash -LiteralPath $setupPath -Algorithm SHA256).Hash.ToLowerInvariant())
+$feed = @"
+{
+  "name": "DevCentr Vibrato",
+  "version": "$Version",
+  "channel": "stable",
+  "releaseNotes": "https://github.com/dev-centr/vibrato/releases/tag/v$Version",
+  "artifacts": {
+    "windows-x64": {
+      "setup": {
+        "name": "$setupName",
+        "url": "https://github.com/dev-centr/vibrato/releases/download/v$Version/$setupName",
+        "sha256": "$setupHash"
+      },
+      "portable": {
+        "name": "$zipName",
+        "url": "https://github.com/dev-centr/vibrato/releases/download/v$Version/$zipName"
+      }
+    }
+  }
+}
+"@
+$feedPath = Join-Path $DistDir "latest.json"
+Set-Content -LiteralPath $feedPath -Value $feed.Trim() -Encoding utf8
+
 Copy-Item -LiteralPath $setupPath -Destination (Join-Path $upload $setupName)
 Copy-Item -LiteralPath $zipPath -Destination (Join-Path $upload $zipName)
 Copy-Item -LiteralPath $sums -Destination (Join-Path $upload "SHA256SUMS")
+Copy-Item -LiteralPath $feedPath -Destination (Join-Path $upload "latest.json")
 if (Test-Path -LiteralPath $msiPath) {
     Copy-Item -LiteralPath $msiPath -Destination (Join-Path $upload $msiName)
 }

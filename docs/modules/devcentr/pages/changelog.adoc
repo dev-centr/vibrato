@@ -2,6 +2,13 @@
 
 == 2026-12-06
 
+=== Mark padding and autoupdate feed
+
+* App tile wave is ~90% of the maximized inset; `vibrato.ico` regenerated.
+* Stable `latest.json` feed, SHA-256 verify, WinGet channel handoff, About/Help/Logs.
+* Version **0.2.3**.
+* Detail: xref:changelog-details/2026-12-06 - mark-padding-and-autoupdate.adoc[Mark padding and autoupdate feed].
+
 === Larger wave in the product mark
 
 * Sine wave fills the app tile; Start Menu `vibrato.ico` uses the dark tiled mark.

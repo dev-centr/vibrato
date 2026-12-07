@@ -17,7 +17,7 @@
 | `vibrato.light.ico` | Optional light-tile Windows icon |
 
 The wave spans **1.25 periods** with the **trough centered** (cursive **V**).
-Geometry is maximized inside the canvas / tile (≈1px inset on the 48px mark).
+Wave geometry is ~90% of the maximized tile inset on the 48px mark (breathing room inside the rounded square).
 
 Hosts switch light/dark via the `.light` / `.dark` files or by transforming
 `vibrato-glyph.host.svg` with `vibrato-mark.theme.json` (`@devcentr/themed-svg`).

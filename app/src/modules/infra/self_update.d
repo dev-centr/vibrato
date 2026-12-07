@@ -1,5 +1,5 @@
 /**
- * Release update check (GitHub Releases for dev-centr/vibrato) and
+ * Release update check (stable feed + GitHub Releases fallback) and
  * per-user self-install into %LOCALAPPDATA%\Programs\Vibrato.
  *
  * All network and shell work runs in child processes with
@@ -11,10 +11,10 @@ import std.algorithm : startsWith, endsWith, canFind;
 import std.array : split;
 import std.conv : to;
 import std.file : exists, mkdirRecurse, copy, thisExePath, tempDir, dirEntries, SpanMode, isFile;
-import std.json : parseJSON, JSONType, JSONValue;
+import std.json : parseJSON, JSONType;
 import std.path : buildPath, buildNormalizedPath, dirName, baseName;
 import std.process : environment, execute, Config;
-import std.string : strip, toLower;
+import std.string : strip, toLower, indexOf;
 
 import modules.infra.logging : logInfo, logWarning;
 
@@ -29,8 +29,20 @@ enum vibratoVersion = () {
 
 alias devcentrVersion = vibratoVersion;
 
+/// Marketing-site stable feed (updated each ship). GitHub asset is the fallback source of truth.
+enum updateFeedUrl = "https://devcentr.org/updates/vibrato/latest.json";
+enum updateFeedUrlGithub = "https://github.com/dev-centr/vibrato/releases/latest/download/latest.json";
 enum releasesApiUrl = "https://api.github.com/repos/dev-centr/vibrato/releases/latest";
 enum releasesPageUrl = "https://github.com/dev-centr/vibrato/releases";
+enum wingetPackageId = "DevCentr.Vibrato";
+
+enum InstallChannel
+{
+    direct, /// Download-page / NSIS / in-app install
+    winget, /// Managed by winget — do not self-replace
+    portable, /// Running outside the per-user install dir
+    unknown
+}
 
 struct ReleaseCheck
 {
@@ -41,7 +53,10 @@ struct ReleaseCheck
     /// Windows setup asset (…setup.exe), when published.
     string setupUrl;
     string setupName;
+    /// Expected SHA-256 of the setup asset (lowercase hex), when known.
+    string setupSha256;
     bool newer;
+    InstallChannel channel;
 }
 
 /// Compare dotted numeric versions (leading `v` and pre-release suffix ignored).
@@ -92,45 +107,197 @@ unittest
     assert(compareVersions("0.2.0-dev", "0.1.9") > 0);
 }
 
-/// Query GitHub Releases (blocking; call from a background thread).
+/// Enterprise / lab switch: set VIBRATO_UPDATE_POLICY=disabled to skip checks.
+bool updatesDisabledByPolicy()
+{
+    auto v = environment.get("VIBRATO_UPDATE_POLICY", environment.get("UpdatePolicy", "")).toLower.strip;
+    return v == "disabled" || v == "0" || v == "false" || v == "off";
+}
+
+/// Detect how this binary was installed (winget vs direct vs portable).
+InstallChannel detectInstallChannel()
+{
+    version (Windows)
+    {
+        if (!runningFromInstallDir())
+            return InstallChannel.portable;
+        try
+        {
+            auto res = execute(["winget", "list", "-e", "--id", wingetPackageId, "--disable-interactivity"],
+                null, Config.suppressConsole);
+            if (res.status == 0 && res.output.toLower.canFind(wingetPackageId.toLower))
+                return InstallChannel.winget;
+        }
+        catch (Exception)
+        {
+        }
+        return InstallChannel.direct;
+    }
+    else
+        return InstallChannel.unknown;
+}
+
+private string curlGet(string url, out string err, int timeoutSec = 20)
+{
+    try
+    {
+        auto res = execute(["curl", "-sSL", "--max-time", to!string(timeoutSec),
+            "-H", "Accept: application/json",
+            "-H", "User-Agent: DevCentr-Vibrato-update-check",
+            url], null, Config.suppressConsole);
+        if (res.status != 0)
+        {
+            err = "curl exited with " ~ to!string(res.status) ~ ": " ~ res.output.strip;
+            return "";
+        }
+        return res.output;
+    }
+    catch (Exception e)
+    {
+        err = e.msg;
+        return "";
+    }
+}
+
+private bool parseFeed(string body, string currentVersion, ref ReleaseCheck r)
+{
+    auto j = parseJSON(body);
+    if (j.type != JSONType.object)
+        return false;
+    if ("version" !in j)
+        return false;
+    r.latestTag = j["version"].str;
+    if (!r.latestTag.startsWith("v") && !r.latestTag.startsWith("V"))
+        r.latestTag = "v" ~ r.latestTag;
+    r.releaseUrl = ("releaseNotes" in j) ? j["releaseNotes"].str : releasesPageUrl;
+    if ("artifacts" in j && j["artifacts"].type == JSONType.object
+            && "windows-x64" in j["artifacts"]
+            && j["artifacts"]["windows-x64"].type == JSONType.object)
+    {
+        auto win = j["artifacts"]["windows-x64"];
+        if ("setup" in win && win["setup"].type == JSONType.object)
+        {
+            auto s = win["setup"];
+            if ("url" in s)
+                r.setupUrl = s["url"].str;
+            if ("name" in s)
+                r.setupName = s["name"].str;
+            if ("sha256" in s)
+                r.setupSha256 = s["sha256"].str.toLower.strip;
+        }
+    }
+    if (!r.setupName.length && r.setupUrl.length)
+        r.setupName = baseName(r.setupUrl);
+    r.newer = compareVersions(r.latestTag, currentVersion) > 0;
+    r.ok = true;
+    return true;
+}
+
+private bool parseGitHubRelease(string body, string currentVersion, ref ReleaseCheck r)
+{
+    auto j = parseJSON(body);
+    if (j.type != JSONType.object || "tag_name" !in j)
+    {
+        r.error = ("message" in j) ? j["message"].str : "Unexpected GitHub response.";
+        return false;
+    }
+    r.latestTag = j["tag_name"].str;
+    r.releaseUrl = ("html_url" in j) ? j["html_url"].str : releasesPageUrl;
+    string sumsUrl;
+    if ("assets" in j && j["assets"].type == JSONType.array)
+    {
+        foreach (a; j["assets"].array)
+        {
+            const name = a["name"].str;
+            const lower = name.toLower;
+            if (lower.endsWith("setup.exe") && lower.canFind("windows") && !r.setupUrl.length)
+            {
+                r.setupName = name;
+                r.setupUrl = a["browser_download_url"].str;
+            }
+            else if (lower == "sha256sums")
+                sumsUrl = a["browser_download_url"].str;
+        }
+    }
+    if (sumsUrl.length && r.setupName.length)
+    {
+        string err;
+        auto sums = curlGet(sumsUrl, err, 20);
+        if (sums.length)
+            r.setupSha256 = hashForFile(sums, r.setupName);
+    }
+    r.newer = compareVersions(r.latestTag, currentVersion) > 0;
+    r.ok = true;
+    return true;
+}
+
+/// Extract lowercase SHA-256 for `fileName` from a SHA256SUMS body.
+string hashForFile(string sumsBody, string fileName) @safe
+{
+    foreach (line; sumsBody.split("\n"))
+    {
+        auto t = line.strip;
+        if (!t.length || t.startsWith("#"))
+            continue;
+        // "hash  name" or "hash *name"
+        auto sp = t.indexOf(" ");
+        if (sp < 0)
+            continue;
+        auto hash = t[0 .. sp].strip.toLower;
+        auto name = t[sp + 1 .. $].strip;
+        if (name.startsWith("*"))
+            name = name[1 .. $].strip;
+        if (name == fileName || baseName(name) == fileName)
+            return hash;
+    }
+    return "";
+}
+
+unittest
+{
+    auto h = hashForFile("abc123  Vibrato-windows-x64-setup.exe\n", "Vibrato-windows-x64-setup.exe");
+    assert(h == "abc123");
+}
+
+/// Query the stable feed, then GitHub Releases (blocking; call from a background thread).
 ReleaseCheck checkForUpdate(string currentVersion = vibratoVersion)
 {
     ReleaseCheck r;
+    r.channel = detectInstallChannel();
+    if (updatesDisabledByPolicy())
+    {
+        r.ok = true;
+        r.latestTag = currentVersion;
+        r.releaseUrl = releasesPageUrl;
+        r.newer = false;
+        r.error = "Updates disabled by policy.";
+        logInfo("Update check skipped (policy)");
+        return r;
+    }
     try
     {
-        auto res = execute(["curl", "-sSL", "--max-time", "20",
-            "-H", "Accept: application/vnd.github+json",
-            "-H", "User-Agent: DevCentr-Vibrato-update-check",
-            releasesApiUrl], null, Config.suppressConsole);
-        if (res.status != 0)
+        string err;
+        foreach (url; [updateFeedUrl, updateFeedUrlGithub])
         {
-            r.error = "curl exited with " ~ to!string(res.status) ~ ": " ~ res.output.strip;
-            return r;
-        }
-        auto j = parseJSON(res.output);
-        if (j.type != JSONType.object || "tag_name" !in j)
-        {
-            r.error = ("message" in j) ? j["message"].str : "Unexpected GitHub response.";
-            return r;
-        }
-        r.latestTag = j["tag_name"].str;
-        r.releaseUrl = ("html_url" in j) ? j["html_url"].str : releasesPageUrl;
-        if ("assets" in j && j["assets"].type == JSONType.array)
-        {
-            foreach (a; j["assets"].array)
+            auto feed = curlGet(url, err, 20);
+            if (feed.length && parseFeed(feed, currentVersion, r))
             {
-                const name = a["name"].str;
-                if (name.toLower.endsWith("setup.exe") && name.toLower.canFind("windows"))
-                {
-                    r.setupName = name;
-                    r.setupUrl = a["browser_download_url"].str;
-                    break;
-                }
+                logInfo("Update check (feed): latest " ~ r.latestTag ~ ", running " ~ currentVersion);
+                return r;
             }
+            if (err.length)
+                logWarning("Update feed failed (" ~ url ~ "): " ~ err);
         }
-        r.newer = compareVersions(r.latestTag, currentVersion) > 0;
-        r.ok = true;
-        logInfo("Update check: latest " ~ r.latestTag ~ ", running " ~ currentVersion);
+
+        auto api = curlGet(releasesApiUrl, err, 20);
+        if (!api.length)
+        {
+            r.error = err.length ? err : "Empty GitHub response.";
+            return r;
+        }
+        if (!parseGitHubRelease(api, currentVersion, r))
+            return r;
+        logInfo("Update check (api): latest " ~ r.latestTag ~ ", running " ~ currentVersion);
     }
     catch (Exception e)
     {
@@ -140,7 +307,29 @@ ReleaseCheck checkForUpdate(string currentVersion = vibratoVersion)
     return r;
 }
 
-/// Download the setup asset to %TEMP% (blocking). Returns local path or "" on failure.
+/// SHA-256 of a local file (lowercase hex) via PowerShell, or "" on failure.
+string fileSha256(string path, out string err)
+{
+    try
+    {
+        string ps = "(Get-FileHash -LiteralPath '" ~ psQuote(path) ~ "' -Algorithm SHA256).Hash.ToLowerInvariant()";
+        auto res = execute(["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+            "-Command", ps], null, Config.suppressConsole);
+        if (res.status != 0)
+        {
+            err = res.output.strip;
+            return "";
+        }
+        return res.output.strip.toLower;
+    }
+    catch (Exception e)
+    {
+        err = e.msg;
+        return "";
+    }
+}
+
+/// Download the setup asset to %TEMP% and verify SHA-256 when known (blocking).
 string downloadSetup(ReleaseCheck rc, out string err)
 {
     if (!rc.setupUrl.length)
@@ -157,6 +346,22 @@ string downloadSetup(ReleaseCheck rc, out string err)
         {
             err = "Download failed: " ~ res.output.strip;
             return "";
+        }
+        if (rc.setupSha256.length)
+        {
+            string hashErr;
+            auto got = fileSha256(dest, hashErr);
+            if (!got.length)
+            {
+                err = "Could not hash downloaded installer: " ~ hashErr;
+                return "";
+            }
+            if (got != rc.setupSha256.toLower)
+            {
+                err = "Installer SHA-256 mismatch (expected " ~ rc.setupSha256 ~ ", got " ~ got ~ ").";
+                return "";
+            }
+            logInfo("Installer SHA-256 verified.");
         }
     }
     catch (Exception e)
