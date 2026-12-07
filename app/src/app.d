@@ -10,6 +10,7 @@ module app;
 import dui;
 
 import ui.context;
+import ui.icons;
 import ui.kit;
 import ui.modal;
 
@@ -590,13 +591,13 @@ class DevCenterApp
         {
             lastBuildError = e.msg;
             logError("UI build failed: " ~ e.msg ~ "\n" ~ e.info.toString());
-            beginKitBuild(app.theme.current, uiViewportWidth() - 48);
+            beginKitBuild(app.theme.current, uiViewportWidth() - modalHorizontalInsetPx);
             return VStack(
                 Label("DevCentr Vibrato hit an error while drawing this screen.", LabelStyle.title2),
                 Muted(e.msg),
                 Muted("Details are in " ~ currentLogPath()),
                 Row(PrimaryBtn("Go Home", () @trusted { page = Page.home; uiRebuild(); }))
-            ).spacing(12).padding(24).width(Length.percent(100)).height(Length.percent(100));
+            ).spacing(12).padding(pagePaddingPx).width(Length.percent(100)).height(Length.percent(100));
         }
     }
 
@@ -605,7 +606,7 @@ class DevCenterApp
         const vw = uiViewportWidth();
         if (auto m = topModal())
         {
-            beginKitBuild(app.theme.current, vw - 48);
+            beginKitBuild(app.theme.current, vw - modalHorizontalInsetPx);
             return buildModal(m);
         }
         if (standalone)
@@ -616,11 +617,12 @@ class DevCenterApp
 
                     PostMessageW(host.hwnd, WM_CLOSE, 0, 0);
                 });
-            beginKitBuild(app.theme.current, vw - 48);
-            return VStack(Label("Closing…")).padding(24).width(Length.percent(100)).height(Length.percent(100));
+            beginKitBuild(app.theme.current, vw - modalHorizontalInsetPx);
+            return VStack(Label("Closing…")).padding(pagePaddingPx).width(Length.percent(100)).height(Length.percent(100));
         }
-        const sidebarW = page == Page.home ? 0f : 210f;
-        beginKitBuild(app.theme.current, vw - sidebarW - 56);
+        const sidebarW = page == Page.home ? 0f : sidebarWidthPx;
+        // gContentWidth is the inner scroll column after chrome, sidebar, and page padding.
+        beginKitBuild(app.theme.current, vw - sidebarW - chromeHorizontalInsetPx - 2f * pagePaddingPx);
 
         Widget[] main;
         if (startupError.length)
@@ -633,7 +635,7 @@ class DevCenterApp
                 Btn("Release notes", () @trusted { openUrlInBrowser(update.releaseUrl); })
             ).spacing(8).padding(10).alignItems(AlignItems.Center).width(Length.percent(100)),
                 SurfaceRole.alertInfo, true);
-        main ~= ScrollArea_("page", VStack(buildPage()).padding(24).spacing(16)
+        main ~= ScrollArea_("page", VStack(buildPage()).padding(pagePaddingPx).spacing(16)
             .alignItems(AlignItems.Stretch).width(Length.percent(100)));
 
         auto content = VStack(main).spacing(0).flexGrow(1).alignItems(AlignItems.Stretch);
@@ -664,8 +666,8 @@ class DevCenterApp
         kids ~= Btn("Appearance", () @trusted { showAppearanceSettingsDialog(dataRootPath); }, ButtonVariant.plain);
         kids ~= Btn(updateChecking ? "Checking…" : "Check for Updates", () @trusted { checkForUpdatesAsync(true); },
             ButtonVariant.bordered, updateChecking);
-        kids ~= IconButton(isDark ? "☀" : "☾", () @trusted { toggleTheme(); });
-        return hintSurface(HStack(kids).spacing(6).padding(8).height(48).alignItems(AlignItems.Center)
+        kids ~= themedIconButton(isDark ? ChromeIcon.sun : ChromeIcon.moon, () @trusted { toggleTheme(); });
+        return hintSurface(HStack(kids).spacing(6).padding(8).height(topBarHeightPx).alignItems(AlignItems.Center)
             .width(Length.percent(100)), SurfaceRole.toolbar);
     }
 
@@ -678,8 +680,7 @@ class DevCenterApp
             string text = label;
             if (i == Page.helpers && helpersAttention > 0)
                 text = "Helpers (" ~ to!string(helpersAttention) ~ ")";
-            items ~= StyledButton(text, ButtonVariant.plain, () @trusted { showPage(idx); }, false, page == i)
-                .width(Length.percent(100));
+            items ~= sidebarNavRow(i, text, page == i, () @trusted { showPage(idx); });
         }
         return hintSurface(VStack(items).spacing(2).padding(8).width(w).alignItems(AlignItems.Stretch),
             SurfaceRole.sidebar);
@@ -690,7 +691,7 @@ class DevCenterApp
         string left = "Code root: " ~ codeRoot ~ "   ·   cwd: " ~ getcwd();
         string right = updateStatus.length ? updateStatus : "DevCentr Vibrato " ~ vibratoVersion;
         return hintSurface(HStack(Label(left, LabelStyle.tertiary), Spacer(), Label(right, LabelStyle.tertiary))
-            .padding(6).height(28).alignItems(AlignItems.Center).width(Length.percent(100)), SurfaceRole.toolbar);
+            .padding(6).height(statusBarHeightPx).alignItems(AlignItems.Center).width(Length.percent(100)), SurfaceRole.toolbar);
     }
 
     private Widget buildModal(Modal m)
@@ -698,10 +699,10 @@ class DevCenterApp
         Widget[] bar = [Label(m.title, LabelStyle.title3), Spacer()];
         bar ~= m.actions();
         bar ~= Btn("Close", () @trusted { closeModal(); });
-        auto header = hintSurface(HStack(bar).spacing(6).padding(8).height(48).alignItems(AlignItems.Center)
+        auto header = hintSurface(HStack(bar).spacing(6).padding(8).height(topBarHeightPx).alignItems(AlignItems.Center)
             .width(Length.percent(100)), SurfaceRole.toolbar);
         return VStack(header, Separator(),
-            ScrollArea_("modal:" ~ m.title, VStack(m.build()).padding(24).spacing(12)
+            ScrollArea_("modal:" ~ m.title, VStack(m.build()).padding(pagePaddingPx).spacing(12)
                 .alignItems(AlignItems.Stretch).width(Length.percent(100))))
             .width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
     }
@@ -840,15 +841,15 @@ class DevCenterApp
                     runAsync("discover-tools", () { reg.discoverExternalTools(roots); });
                 })),
         ];
-        auto listW = contentWidth() >= 900 ? 380f : contentWidth();
+        auto listW = contentWidth() >= masterDetailBreakpointPx ? 380f : contentWidth();
         auto list = loadingOr(reposLoad, reposError, buildRepoList(listW), "repositories");
         auto details = buildRepoDetails();
         Widget body;
-        if (contentWidth() >= 900)
+        if (contentWidth() >= masterDetailBreakpointPx)
             body = HStack(
                 VStack(ScrollBox("repos", 560, list)).width(listW).alignItems(AlignItems.Stretch),
                 VStack(details).flexGrow(1).alignItems(AlignItems.Stretch).spacing(12)
-            ).spacing(16).alignItems(AlignItems.Start).width(Length.percent(100));
+            ).spacing(masterDetailGapPx).alignItems(AlignItems.Start).width(Length.percent(100));
         else
             body = Col(ScrollBox("repos", 360, list), details);
         return Col(header ~ [body]).spacing(12);
@@ -915,9 +916,10 @@ class DevCenterApp
             kids ~= Chips(cast(const(char)[][]) tabs, repoTab, (size_t i) @trusted { repoTab = i; uiRebuild(); });
             if (repoTab == 0)
             {
+                const detailWrap = wrapBesideList(380f);
                 kids ~= Card(
                     Label("Repository Details", LabelStyle.title3),
-                    Para("Repository: " ~ selectedRepoPath, LabelStyle.secondary, contentWidth() - 460),
+                    Para("Repository: " ~ selectedRepoPath, LabelStyle.secondary, detailWrap),
                     Actions(Act("Open AI Config", () @trusted { showAIConfigDialog(selectedRepoPath); }),
                         Act("Open Context7 Skills Browser", () @trusted { openUrlInBrowser("https://context7.com/skills/"); }),
                         Act("Submit docs to Context7", () @trusted { showContext7SubmitDialog(selectedRepoPath); }),
@@ -927,7 +929,7 @@ class DevCenterApp
                             showCreateContentMenu(opts);
                         })),
                     Muted("Use the Terminal tab for repo-scoped commands. Use AI Config for Context7 MCP and skills. Submit docs to Context7 sends a source URL to the index.",
-                        contentWidth() - 460));
+                        detailWrap));
             }
             else
             {

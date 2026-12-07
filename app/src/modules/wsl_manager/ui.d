@@ -86,11 +86,12 @@ class WslManagerPanel
         if (!_distros.length)
             rows ~= Muted(_loading ? "Loading…" : "None");
         rows ~= Row(Btn("Set as default", () @trusted { setDefault(); }));
+        enum listW = 340f;
         auto left = Card(rows);
-        auto right = Card(detail(contentWidth() >= 860 ? contentWidth() - 400 : contentWidth() - 40));
+        auto right = Card(detail(contentWidth() >= 860 ? wrapBesideList(listW) : wrapInPane(contentWidth())));
         if (contentWidth() >= 860)
-            kids ~= HStack(VStack(left).width(340).alignItems(AlignItems.Stretch),
-                VStack(right).flexGrow(1).alignItems(AlignItems.Stretch)).spacing(16)
+            kids ~= HStack(VStack(left).width(listW).alignItems(AlignItems.Stretch),
+                VStack(right).flexGrow(1).alignItems(AlignItems.Stretch)).spacing(masterDetailGapPx)
                 .alignItems(AlignItems.Start).width(Length.percent(100));
         else
             kids ~= [left, right];

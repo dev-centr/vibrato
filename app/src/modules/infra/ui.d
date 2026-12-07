@@ -129,10 +129,11 @@ class InfraDiscoveryPanel
             rows ~= Muted("No IaC roots or services discovered in this scope.");
         auto list = Card(Label("Discovered", LabelStyle.headline), LongCol(rows, 2));
         auto detail = Card(buildDetail());
+        enum listW = 320f;
         if (contentWidth() >= 820)
-            return HStack(VStack(list).width(320).alignItems(AlignItems.Stretch),
+            return HStack(VStack(list).width(listW).alignItems(AlignItems.Stretch),
                 VStack(detail).flexGrow(1).alignItems(AlignItems.Stretch))
-                .spacing(16).alignItems(AlignItems.Start).width(Length.percent(100));
+                .spacing(masterDetailGapPx).alignItems(AlignItems.Start).width(Length.percent(100));
         return Col(list, detail);
     }
 
@@ -182,7 +183,7 @@ class InfraDiscoveryPanel
                 filesStr ~= f;
             }
         }
-        const w = contentWidth() - 400;
+        const w = wrapBesideList(320f);
         return Col(Label("IaC base: " ~ n.displayName, LabelStyle.title3), Para("Path: " ~ n.basePath, LabelStyle.secondary, w),
             Para("Config files: " ~ filesStr, LabelStyle.body, w));
     }
@@ -192,7 +193,7 @@ class InfraDiscoveryPanel
         auto n = nodeAt(nodeIndex);
         if (n is null)
             return Muted("Node not found.");
-        return Col(Label(n.etcBlock.label, LabelStyle.title3), Muted(n.etcBlock.description, contentWidth() - 400),
+        return Col(Label(n.etcBlock.label, LabelStyle.title3), Muted(n.etcBlock.description, wrapBesideList(320f)),
             Row(Btn("Load more (may take a long time)", () @trusted {
                 uiMessage("Infra", "A broader scan is not implemented yet.");
             })));
@@ -215,6 +216,6 @@ class InfraDiscoveryPanel
         });
         return Col(Row(Label(svc.name, LabelStyle.title3), svc.cliInstalled ? Badge("CLI installed", BadgeVariant.accent)
                 : Badge("CLI not found", BadgeVariant.outline)),
-            Muted(svc.shortDescription, contentWidth() - 400), Actions(acts));
+            Muted(svc.shortDescription, wrapBesideList(320f)), Actions(acts));
     }
 }

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" role="img" aria-label="Theme toggle">
+  <style>
+    /* Motion stays in CSS; themed-svg keeps SMIL out of the security model.
+       Host apps that resolve CSS animations can run this; native bake uses fixed colors. */
+    @keyframes moon-glow {
+      from { opacity: 0.85; }
+      to { opacity: 1; }
+    }
+    .glow { animation: moon-glow 1.6s ease-in-out infinite alternate; }
+  </style>
+  <!-- Sun -->
+  <g id="sun" class="glow">
+    <circle data-icon-role="fg-fill" cx="12" cy="12" r="4" fill="#1c2430"/>
+    <g data-icon-role="fg" stroke="#1c2430" stroke-width="1.6" stroke-linecap="round" fill="none">
+      <path d="M12 2v2.2"/>
+      <path d="M12 19.8V22"/>
+      <path d="M2 12h2.2"/>
+      <path d="M19.8 12H22"/>
+      <path d="M4.6 4.6l1.6 1.6"/>
+      <path d="M17.8 17.8l1.6 1.6"/>
+      <path d="M4.6 19.4l1.6-1.6"/>
+      <path d="M17.8 6.2l1.6-1.6"/>
+    </g>
+  </g>
+  <!-- Moon (host/theme switch typically swaps which group is shown; both shapes share tokens) -->
+  <path id="moon" data-icon-role="fg-fill" class="glow" fill="#1c2430" d="M15.4 3.2a8.2 8.2 0 1 0 5.4 14.4 7 7 0 1 1-5.4-14.4z" opacity="0"/>
+</svg>

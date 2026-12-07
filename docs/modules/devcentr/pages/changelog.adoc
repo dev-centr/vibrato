@@ -1,5 +1,14 @@
 = Changelog
 
+== 2026-12-06
+
+=== Layout metrics and chrome icons
+
+* Shared layout constants and pane wrap helpers fix cramped master/detail copy.
+* Sidebar and theme toggle use chrome glyphs; Themed SVG sources live under `app/assets/icons/`.
+* Lockfile uses `tgc` 0.2.1.
+* Detail: xref:changelog-details/2026-12-06 - layout-and-chrome-icons.adoc[Layout metrics and chrome icons].
+
 == 2026-12-05
 
 === Checkout folder matches the repository

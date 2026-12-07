@@ -1,0 +1,20 @@
+= 2026-12-06
+
+== Layout metrics and chrome icons
+
+=== Why
+
+Master/detail pages wrapped text against a single global content width with
+magic pixel subtracts that did not match the real list pane, so detail copy
+looked cramped or overflowed. Sidebar and status chrome used hard-coded heights
+that fought the dui control metrics. The shell also had almost no icons.
+
+=== What changed
+
+* [`kit.d`](app/src/ui/kit.d) centralizes page padding, sidebar width, chrome
+  insets, master/detail breakpoint/gap, and `wrapInPane` / `wrapBesideList`.
+* Browse, Infra, WSL, Create Content, and advisory banners use those helpers.
+* Sidebar rows and the theme toggle use [`icons.d`](app/src/ui/icons.d).
+* Canonical vectors live under `app/assets/icons/` as Themed SVG (tokens,
+  light/dark/high-contrast presets, CSS motion) for host bake later.
+* Dependency lockfile picks up `tgc` 0.2.1.

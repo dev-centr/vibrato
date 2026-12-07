@@ -5,7 +5,6 @@
 		"bindbc-loader": "1.1.5",
 		"bindbc-wgpu": "0.27.0",
 		"context7-submit": {"version":"52ca70473a0ab87c49d707f7e492425a866faac4","repository":"git+https://github.com/dev-centr/context7-submit.git"},
-		"vibrato": {"path":"app"},
 		"dew": "0.1.9",
 		"dui": "0.1.6",
 		"exception": {"path":"unit-threaded/subpackages/exception"},
@@ -15,8 +14,9 @@
 		"runner": {"path":"unit-threaded/subpackages/runner"},
 		"sdlang-d": "0.10.6",
 		"taggedalgebraic": "0.11.24",
-		"tgc": "0.2.0",
+		"tgc": "0.2.1",
 		"unit-threaded": "0.7.55",
-		"vello-d": "0.1.4"
+		"vello-d": "0.1.4",
+		"vibrato": {"path":"app"}
 	}
 }

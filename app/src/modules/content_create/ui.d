@@ -197,11 +197,12 @@ private final class SubtypeModal : Modal
         right ~= Card(detail());
 
         const wide = contentWidth() >= 820;
+        enum listW = 300f;
         auto left = Card(jobs);
         if (wide)
-            k ~= HStack(VStack(left).width(300).alignItems(AlignItems.Stretch),
+            k ~= HStack(VStack(left).width(listW).alignItems(AlignItems.Stretch),
                 VStack(right).flexGrow(1).spacing(10).alignItems(AlignItems.Stretch))
-                .spacing(16).alignItems(AlignItems.Start).width(Length.percent(100));
+                .spacing(masterDetailGapPx).alignItems(AlignItems.Start).width(Length.percent(100));
         else
             k ~= [left, Col(right)];
         return Col(k).spacing(10);
@@ -237,7 +238,7 @@ private final class SubtypeModal : Modal
         if (node.description.length)
         {
             d ~= Label("Description", LabelStyle.headline);
-            d ~= Para(node.description.replace("\r\n", "\n").strip(), LabelStyle.body, contentWidth() - 420);
+            d ~= Para(node.description.replace("\r\n", "\n").strip(), LabelStyle.body, wrapBesideList(300f));
         }
         if (!node.creatable)
             d ~= Alert("Reference entry", "Lineage / reference entry — cannot create a stub.", AlertVariant.warning);
