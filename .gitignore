@@ -6,6 +6,9 @@ docs/site/node_modules/
 **/node_modules/
 **/.pnpm-store/
 
+# Logo preview rasters (regenerate with Inkscape/magick)
+app/assets/icons/_preview/
+
 # Build artifacts
 **/dist/
 **/build/
