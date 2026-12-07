@@ -272,7 +272,7 @@ final class RepoTerminalWidget
             Row(Badge(envDrift ? "● drift" : "● in sync", envDrift ? BadgeVariant.destructive : BadgeVariant.secondary),
                 Label(envDrift ? "PATH / system env changed — refresh this session?" : "Env in sync with OS store snapshot")),
             Label(planReady ? "[" ~ plan.shellLabel ~ "] " ~ plan.command ~ "  (" ~ plan.sourceNote ~ ", " ~ mode ~ ")"
-                : "Resolving env refresh recipe…", LabelStyle.caption),
+                : "Resolving env refresh recipe…", LabelStyle.caption).wrap(true),
             Row(Btn("Refresh Env", () @trusted { onRefreshEnvClicked(); }, envDrift ? ButtonVariant.accent : ButtonVariant.secondary),
                 Toggle("Auto-run (no Enter)", autoRun, (bool on) @trusted {
                     autoRun = on;

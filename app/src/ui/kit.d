@@ -135,6 +135,15 @@ private bool isVerticalKind(NodeKind k) @safe @nogc pure nothrow
         || k == NodeKind.Canvas || k == NodeKind.Custom;
 }
 
+/// Find the NodeId of a registered ScrollArea by key.
+NodeId scrollAreaNodeId(string key) @trusted nothrow
+{
+    foreach (a; gScrollAreas)
+        if (a.key == key)
+            return a.id;
+    return NodeId.init;
+}
+
 /// Give auto-sized stacks their intrinsic size so dew stacks them correctly.
 void fixIntrinsicSizes(ref NodeStore store, NodeId root) @trusted
 {
@@ -167,7 +176,7 @@ private Sz fixNode(ref NodeStore s, NodeId id, NodeKind parentKind, bool parentS
     case NodeKind.CheckBox:
         {
             auto label = n.text.length ? n.text : n.placeholder;
-            r.w = textMeasure(label, n.fontSize, n.bold) + n.padding * 2;
+            r.w = measureText(label, n.fontSize, n.bold, n.fontFamily) + n.padX * 2;
             if (n.kind == NodeKind.Button || n.kind == NodeKind.TextField)
                 r.w += 16;
             if (n.kind == NodeKind.CheckBox)
@@ -180,11 +189,15 @@ private Sz fixNode(ref NodeStore s, NodeId id, NodeKind parentKind, bool parentS
                         lines++;
                 if (!n.text.length)
                     lines = 3;
-                r.h = lines * n.fontSize * 1.35f + n.padding * 2;
+                r.h = lines * n.fontSize * 1.35f + n.padY * 2;
             }
             else
-                r.h = n.fontSize * (n.bold ? 1.4f : 1.25f) + n.padding * 2;
+                r.h = n.fontSize * (n.bold ? 1.4f : 1.25f) + n.padY * 2;
         }
+        break;
+    case NodeKind.Icon:
+        r.w = n.iconSize + n.padX * 2;
+        r.h = n.iconSize + n.padY * 2;
         break;
     case NodeKind.Spacer:
         break;
@@ -193,16 +206,16 @@ private Sz fixNode(ref NodeStore s, NodeId id, NodeKind parentKind, bool parentS
         r.h = 120;
         break;
     case NodeKind.HStack:
-        r.w = sumW + gaps + n.padding * 2;
-        r.h = maxH + n.padding * 2;
+        r.w = sumW + gaps + n.padX * 2;
+        r.h = maxH + n.padY * 2;
         break;
     case NodeKind.VStack:
     case NodeKind.Container:
     case NodeKind.ScrollView:
     case NodeKind.Canvas:
     case NodeKind.Custom:
-        r.w = maxW + n.padding * 2;
-        r.h = sumH + gaps + n.padding * 2;
+        r.w = maxW + n.padX * 2;
+        r.h = sumH + gaps + n.padY * 2;
         if (n.kind == NodeKind.ScrollView)
             r.h = 0; // viewport, sized by its parent
         break;
@@ -284,31 +297,7 @@ Widget LinkBtn(const(char)[] label, ClickHandler onClick) @safe
 /// Wrap `text` to `width` logical px using the host text measure.
 string[] wrapText(const(char)[] text, float width, float fontSize = 13, bool bold = false) @trusted
 {
-    string[] lines;
-    foreach (para; text.idup.splitLines())
-    {
-        if (para.strip.length == 0)
-        {
-            lines ~= "";
-            continue;
-        }
-        string cur;
-        foreach (word; para.split(' '))
-        {
-            const candidate = cur.length ? cur ~ " " ~ word : word;
-            if (cur.length && textMeasure(candidate, fontSize, bold) > width)
-            {
-                lines ~= cur;
-                cur = word;
-            }
-            else
-                cur = candidate;
-        }
-        lines ~= cur;
-    }
-    if (!lines.length)
-        lines ~= "";
-    return lines;
+    return wrapTextLines(text, width, fontSize, bold);
 }
 
 private float styleFontSize(LabelStyle style) @safe @nogc pure nothrow
@@ -341,11 +330,12 @@ private bool styleBold(LabelStyle style) @safe @nogc pure nothrow
         || style == LabelStyle.title3 || style == LabelStyle.headline;
 }
 
-/// Wrapped paragraph (one `Label` per visual line).
+/// Wrapped paragraph. When `width <= 0`, wraps dynamically to the enclosing container width.
 Widget Para(const(char)[] text, LabelStyle style = LabelStyle.body, float width = 0) @trusted
 {
-    const w = width > 0 ? width : contentWidth();
-    auto lines = wrapText(text, w, styleFontSize(style), styleBold(style));
+    if (width <= 0)
+        return Label(text, style).wrap(true);
+    auto lines = wrapText(text, width, styleFontSize(style), styleBold(style));
     Widget[] rows;
     foreach (l; lines)
         rows ~= Label(l.length ? l : " ", style);
@@ -377,11 +367,20 @@ Widget KeyValue(const(char)[] key, const(char)[] value) @trusted
 /// Card with a header and wrapped body text.
 Widget InfoCard(const(char)[] title, const(char)[] body, Widget[] actions...) @trusted
 {
+    return InfoCardWrapped(title, body, 0, actions);
+}
+
+/// Card with explicit wrap width (`0` uses `contentWidth() - 40`).
+Widget InfoCardWrapped(const(char)[] title, const(char)[] body, float wrapW, Widget[] actions...) @trusted
+{
     Widget[] kids = [Label(title, LabelStyle.title3)];
     if (body.length)
-        kids ~= Muted(body, contentWidth() - 40);
+    {
+        const w = wrapW > 0 ? wrapW : contentWidth() - 40;
+        kids ~= Muted(body, w);
+    }
     if (actions.length)
-        kids ~= Row(actions);
+        kids ~= ButtonWrap(actions, null, wrapW > 0 ? wrapW : 0);
     return Card(kids);
 }
 

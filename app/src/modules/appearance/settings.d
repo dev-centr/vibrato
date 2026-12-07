@@ -25,6 +25,12 @@ struct AppearanceSettings
     bool envRefreshAutoRun = false;
     /// Terminal shell preference: auto | nushell | powershell | cmd | bash | zsh | fish | sh
     string terminalShell = "auto";
+    /// Custom code root override (empty = use CODE_ROOT env var or OS default).
+    string codeRoot;
+    /// In-app UI zoom factor (`1.0` = 100%, adjusted via Ctrl++ / Ctrl+- or Settings).
+    float uiZoom = 1.0f;
+    /// Theme preference: system | light | dark
+    string themePreference = "system";
 }
 
 bool isAllowedCodeFont(string face)
@@ -119,6 +125,20 @@ AppearanceSettings loadAppearanceSettings(string dataRoot = null)
             s.envRefreshAutoRun = false;
         if ("terminalShell" in j && j["terminalShell"].type == JSONType.string)
             s.terminalShell = normalizeTerminalShell(j["terminalShell"].str);
+        if ("codeRoot" in j && j["codeRoot"].type == JSONType.string)
+            s.codeRoot = j["codeRoot"].str.strip;
+        if ("uiZoom" in j && (j["uiZoom"].type == JSONType.float_ || j["uiZoom"].type == JSONType.integer))
+        {
+            const z = j["uiZoom"].type == JSONType.float_ ? cast(float) j["uiZoom"].floating : cast(float) j["uiZoom"].integer;
+            if (z >= 0.6f && z <= 2.5f)
+                s.uiZoom = z;
+        }
+        if ("themePreference" in j && j["themePreference"].type == JSONType.string)
+        {
+            auto tp = j["themePreference"].str.strip.toLower;
+            if (tp == "light" || tp == "dark" || tp == "system")
+                s.themePreference = tp;
+        }
     }
     catch (Exception) { }
     return s;
@@ -149,5 +169,8 @@ void saveAppearanceSettings(string dataRoot, AppearanceSettings s)
     j["codeFontLigatures"] = JSONValue(s.codeFontLigatures);
     j["envRefreshAutoRun"] = JSONValue(s.envRefreshAutoRun);
     j["terminalShell"] = JSONValue(s.terminalShell);
+    j["codeRoot"] = JSONValue(s.codeRoot);
+    j["uiZoom"] = JSONValue(cast(double) s.uiZoom);
+    j["themePreference"] = JSONValue(s.themePreference);
     write(path, j.toPrettyString());
 }

@@ -9,8 +9,8 @@
         "src/modules/infra"
     ],
     "dependencies": {
-        "dui": "~>0.1.6",
-        "dew": "~>0.1.9",
+        "dui": "~>0.1.7",
+        "dew": "~>0.1.10",
         "tgc": "~>0.2.0",
         "sdlang-d": "~>0.10.6",
         "project-map": "~>0.1.4",

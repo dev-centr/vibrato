@@ -55,7 +55,12 @@ import modules.rules_editor.panel : RulesEditorPanel, ExtensionsStorePanel;
 import modules.helpers.panel : HelpersStatusPanel;
 import modules.helpers.tripwire : warnIfDamagedHelperBlocksAction;
 import modules.services.context7_submit_dialog : showContext7SubmitDialog;
+import modules.appearance.settings;
+import modules.appearance.fonts;
+import modules.appearance.font_install;
+import modules.appearance.font_preview : FontPreviewPanel;
 import modules.appearance.settings_dialog : showAppearanceSettingsDialog;
+import modules.feedback.dialog : showFeedbackModal;
 import modules.content_create.ui : showCreateContentMenu;
 import modules.content_create.model : CreateContentOptions;
 import modules.content_create.launch : LaunchArgs, parseLaunchArgs, runSpecializedMode, specializedModeTitle;
@@ -63,10 +68,12 @@ import modules.vcs.vcs_profiles : loadProfilesJson, getProviderForHost, hasOrgPr
     orgProfileMemberUrl, orgProfilePublicRepoUrl, orgProfilePrivateRepoUrl, VCSProviderProfile;
 
 import std.json : JSONValue;
+import std.math : abs;
 import std.path;
 import std.file;
 import std.conv;
-import std.process : environment;
+import std.format : format;
+import std.process : environment, Pid, wait;
 import std.algorithm : endsWith, canFind;
 import std.array : empty, array;
 import std.string : toLower, strip;
@@ -91,11 +98,14 @@ enum Page : size_t
     rules,
     extensions,
     helpers,
+    fonts,
+    settings,
 }
 
 immutable string[] pageLabels = [
     "Home", "Browse Projects", "Project Analysis", "Tool Status", "Workflow templates", "Infra",
     "Install or add", "Stack Advisor", "WSL", "Flutter", "Task list", "Rules", "Extensions", "Helpers",
+    "Fonts", "Settings",
 ];
 
 /// Background job state for a lazily loaded page section.
@@ -130,10 +140,27 @@ class DevCenterApp
 
     string lastBuildError; /// message of the last failed root build (self-test)
 
-    // Navigation / theme
+    // Navigation / theme / deep-link
     size_t page = Page.home;
+    PageNavigator!Page nav;
+    DeepLinkController deepLink;
     bool darkOverride;      /// user toggled away from the OS theme
     bool isDark;
+    AppearanceSettings uiSettings;
+    string themePref = "system";
+
+    // Settings page state
+    State!string settingsCodeRoot;
+    State!size_t settingsFontIndex;
+    State!size_t settingsShellIndex;
+    State!bool settingsShellOpen;
+    bool settingsFontsChecked;
+    bool[string] settingsFontInstalled;
+    bool settingsScriptbook;
+    string settingsInstallHint = "";
+    string settingsExplorerStatus = "Status: checking…";
+    bool settingsFontInstalling;
+    FontPreviewPanel fontPreviewPanel;
 
     // Startup + update state
     string startupError;
@@ -190,16 +217,26 @@ class DevCenterApp
             cliToolsSettings.definitionsRepoUrl);
         cliToolsFallbackJsonPath = CliToolsCatalogPanel.bundledFallbackJsonPath();
 
-        string drive = environment.get("CODE_ROOT");
-        if (drive is null || drive.length == 0)
-        {
-            version (Windows)
-                codeRoot = "Z:\\code";
-            else
-                codeRoot = buildPath(getHomeDir(), "code");
-        }
+        uiSettings = loadAppearanceSettings(dataRootPath);
+        themePref = uiSettings.themePreference.length ? uiSettings.themePreference : "system";
+        if (uiSettings.codeRoot.length)
+            codeRoot = uiSettings.codeRoot;
         else
-            codeRoot = drive;
+        {
+            string drive = environment.get("CODE_ROOT");
+            if (drive is null || drive.length == 0)
+            {
+                version (Windows)
+                    codeRoot = "Z:\\code";
+                else
+                    codeRoot = buildPath(getHomeDir(), "code");
+            }
+            else
+                codeRoot = drive;
+        }
+        settingsCodeRoot = codeRoot;
+        app.dew.setUserZoom(uiSettings.uiZoom);
+        syncSettingsControlsFromDisk();
 
         string projectRoot = getcwd();
         string profilesDir = findProjectMapStacksDir();
@@ -446,7 +483,82 @@ class DevCenterApp
 
     void reportIssue()
     {
-        openUrlInBrowser("https://github.com/dev-centr/vibrato/issues/new");
+        showFeedbackModal(dataRootPath, page < pageLabels.length ? pageLabels[page] : "Unknown");
+    }
+
+    void initNavigation()
+    {
+        nav.initRoot(Page.home, "Home");
+        nav.attach(app, (Page target) @trusted {
+            openPageInternal(target, false);
+        });
+    }
+
+    void deepLinkToSetting(string settingId)
+    {
+        deepLink.jumpTo(settingId, () @trusted {
+            showPage(Page.settings);
+        });
+        version (Windows)
+            if (host !is null)
+                host.startAnimTimer();
+        uiRebuild();
+    }
+
+    void setAppZoom(float z)
+    {
+        uiSetZoom(z);
+        uiSettings.uiZoom = uiZoom();
+        saveAppearanceSettings(dataRootPath, uiSettings);
+        uiRebuild();
+    }
+
+    void syncSettingsControlsFromDisk()
+    {
+        static immutable string[] fontFaces = [
+            CODE_FONT_CASCADIA_MONO, CODE_FONT_JETBRAINS_MONO, CODE_FONT_FIRA_CODE, CODE_FONT_IOSEVKA, CODE_FONT_MONASPACE,
+        ];
+        static immutable string[] shellItems = ["auto", "nushell", "powershell", "cmd", "bash", "zsh", "fish", "sh"];
+        auto face = normalizeCodeFontFace(uiSettings.codeFontFace);
+        size_t fi;
+        foreach (i, f; fontFaces)
+            if (f == face)
+                fi = i;
+        settingsFontIndex = fi;
+        auto sh = normalizeTerminalShell(uiSettings.terminalShell);
+        size_t si;
+        foreach (i, s; shellItems)
+            if (s == sh)
+                si = i;
+        settingsShellIndex = si;
+    }
+
+    void probeSettingsAsync()
+    {
+        static immutable string[] fontFaces = [
+            CODE_FONT_CASCADIA_MONO, CODE_FONT_JETBRAINS_MONO, CODE_FONT_FIRA_CODE, CODE_FONT_IOSEVKA, CODE_FONT_MONASPACE,
+        ];
+        bool[string] inst;
+        bool sb;
+        string hint, status;
+        const idx = settingsFontIndex.value < fontFaces.length ? settingsFontIndex.value : 0;
+        const f = fontFaces[idx];
+        const root = dataRootPath;
+        runAsync("settings-probe", () {
+            foreach (x; fontFaces)
+                inst[x] = isCodeFontInstalled(x);
+            sb = scriptbookOnPath();
+            hint = fontInstallAvailabilityHint(f, root);
+            import modules.shell_integration.explorer_menu : explorerMenuStatusText;
+
+            status = explorerMenuStatusText();
+        }, (string err) {
+            settingsFontInstalled = inst;
+            settingsFontsChecked = true;
+            settingsScriptbook = sb;
+            settingsInstallHint = hint;
+            settingsExplorerStatus = status;
+        });
     }
 
     void installSelfInteractive()
@@ -476,9 +588,26 @@ class DevCenterApp
 
     void showPage(size_t index)
     {
+        openPageInternal(cast(Page) index, true);
+    }
+
+    private string[] crumbsForPage(Page p)
+    {
+        if (p == Page.home)
+            return ["Home"];
+        if (p == Page.browse && selectedRepoPath.length)
+            return ["Home", pageLabels[p], baseName(selectedRepoPath)];
+        return ["Home", p < pageLabels.length ? pageLabels[p] : "Page"];
+    }
+
+    private void openPageInternal(Page target, bool recordHistory)
+    {
+        const index = cast(size_t) target;
         logInfo("Switching to page " ~ (index < pageLabels.length ? pageLabels[index] : to!string(index)));
         page = index;
-        final switch (cast(Page) index)
+        if (recordHistory)
+            nav.navigate(target, crumbsForPage(target));
+        final switch (target)
         {
         case Page.home:
             break;
@@ -539,6 +668,15 @@ class DevCenterApp
                 helpersPanel = new HelpersStatusPanel((size_t n) { helpersAttention = n; uiRebuild(); });
             else
                 helpersPanel.refresh();
+            break;
+        case Page.fonts:
+            if (fontPreviewPanel is null)
+                fontPreviewPanel = new FontPreviewPanel(dataRootPath);
+            break;
+        case Page.settings:
+            settingsCodeRoot = codeRoot;
+            syncSettingsControlsFromDisk();
+            probeSettingsAsync();
             break;
         }
         resetScroll("page");
@@ -700,6 +838,26 @@ class DevCenterApp
         beginKitBuild(app.theme.current, vw - sidebarW - chromeHorizontalInsetPx - 2f * pagePaddingPx);
 
         Widget[] main;
+        if (page != Page.home)
+        {
+            const crumbs = nav.currentCrumbs().length ? nav.currentCrumbs() : crumbsForPage(cast(Page) page);
+            main ~= BreadcrumbBar(
+                cast(const(char)[][]) crumbs,
+                (size_t idx) @trusted {
+                    if (idx == 0)
+                        showPage(Page.home);
+                    else if (idx == 1 && page == Page.browse && selectedRepoPath.length)
+                    {
+                        selectedRepoPath = "";
+                        nav.updateCrumbs(crumbsForPage(Page.browse));
+                        uiRebuild();
+                    }
+                },
+                () @trusted { nav.back(); }, nav.canBack(),
+                () @trusted { nav.forward(); }, nav.canForward()
+            );
+            main ~= Separator();
+        }
         if (startupError.length)
             main ~= Alert("Startup problem", startupError, AlertVariant.destructive);
         if (update.newer)
@@ -727,27 +885,48 @@ class DevCenterApp
 
     private Widget buildTopBar()
     {
-        Widget[] kids = [Label("DevCentr Vibrato", LabelStyle.title3), Spacer()];
+        Widget[] leftKids = [
+            VectorIcon(&iconVibratoMark, 18),
+            Label("DevCentr Vibrato", LabelStyle.title3),
+        ];
+        Widget[] rightKids;
         if (update.newer)
-            kids ~= Badge("Update " ~ update.latestTag, BadgeVariant.accent);
+            rightKids ~= Badge("Update " ~ update.latestTag, BadgeVariant.accent);
         version (Windows)
         {
             if (!installed)
-                kids ~= StyledButton("Install Vibrato", ButtonVariant.accent, () @trusted { installSelfInteractive(); });
+                rightKids ~= StyledButton("Install Vibrato", ButtonVariant.accent, () @trusted { installSelfInteractive(); });
         }
-        kids ~= Btn("Home", () @trusted { showPage(Page.home); }, ButtonVariant.plain);
-        kids ~= Btn("AI Config", () @trusted { showAIConfigDialog(selectedRepoPath); }, ButtonVariant.plain);
-        kids ~= Btn("Tasks", () @trusted { showPage(Page.tasks); }, ButtonVariant.plain);
-        kids ~= Btn("Appearance", () @trusted { showAppearanceSettingsDialog(dataRootPath); }, ButtonVariant.plain);
-        kids ~= Btn(updateChecking ? "Checking…" : "Check for Updates", () @trusted { checkForUpdatesAsync(true); },
-            ButtonVariant.bordered, updateChecking);
-        kids ~= Btn("Help", () @trusted { openHelp(); }, ButtonVariant.plain);
-        kids ~= Btn("About", () @trusted { showAboutDialog(); }, ButtonVariant.plain);
-        kids ~= Btn("Logs", () @trusted { openLogFolder(); }, ButtonVariant.plain);
-        kids ~= Btn("Report issue", () @trusted { reportIssue(); }, ButtonVariant.plain);
-        kids ~= themedIconButton(isDark ? ChromeIcon.sun : ChromeIcon.moon, () @trusted { toggleTheme(); });
-        return hintSurface(HStack(kids).spacing(6).padding(8).height(topBarHeightPx).alignItems(AlignItems.Center)
-            .width(Length.percent(100)), SurfaceRole.toolbar);
+        rightKids ~= Btn("Home", () @trusted { showPage(Page.home); }, ButtonVariant.plain);
+        rightKids ~= Btn("AI Config", () @trusted { showAIConfigDialog(selectedRepoPath); }, ButtonVariant.plain);
+        rightKids ~= Btn("Tasks", () @trusted { showPage(Page.tasks); }, ButtonVariant.plain);
+        rightKids ~= Btn("Help", () @trusted { openHelp(); }, ButtonVariant.plain);
+        rightKids ~= IconLabelButton(&iconFeedback, "Feedback", () @trusted { reportIssue(); }, ButtonVariant.plain);
+        rightKids ~= themedIconButton(isDark ? ChromeIcon.sun : ChromeIcon.moon, () @trusted { toggleTheme(); });
+        rightKids ~= themedIconButton(ChromeIcon.settings, () @trusted { showPage(Page.settings); });
+
+        WindowChromeMode mode;
+        WindowControlActions winActs;
+        chromeState(mode, winActs);
+        return WindowTitleBar(mode, leftKids, rightKids, winActs, topBarHeightPx);
+    }
+
+    private void chromeState(out WindowChromeMode mode, out WindowControlActions winActs)
+    {
+        mode = WindowChromeMode.native_;
+        version (Windows)
+        {
+            if (host !is null)
+            {
+                mode = host.chromeMode;
+                winActs = WindowControlActions(
+                    () @trusted { uiMinimizeWindow(); },
+                    () @trusted { uiToggleMaximizeWindow(); uiRebuild(); },
+                    () @trusted { uiCloseWindow(); },
+                    uiIsWindowMaximized()
+                );
+            }
+        }
     }
 
     private Widget buildSidebar(float w)
@@ -767,19 +946,42 @@ class DevCenterApp
 
     private Widget buildStatusBar()
     {
-        string left = "Code root: " ~ codeRoot ~ "   ·   cwd: " ~ getcwd();
+        import modules.infra.os_open : openPath;
+
+        const cr = codeRoot;
+        const cw = getcwd();
+        Widget[] leftKids = [
+            Hyperlink("Code root:", () @trusted { deepLinkToSetting("workspace.code_root"); }),
+            Hyperlink(cr, () @trusted { openPath(cr); }),
+            Label("·   cwd:", LabelStyle.tertiary),
+            Hyperlink(cw, () @trusted { openPath(cw); }),
+        ];
+        Widget[] rightKids;
+        const z = app.dew.userZoom;
+        if (abs(z - 1.0f) > 0.02f)
+            rightKids ~= Hyperlink(format("Zoom %.0f%%", z * 100f), () @trusted { setAppZoom(1.0f); }, LabelStyle.tertiary, true);
         string right = updateStatus.length ? updateStatus : "DevCentr Vibrato " ~ vibratoVersion;
-        return hintSurface(HStack(Label(left, LabelStyle.tertiary), Spacer(), Label(right, LabelStyle.tertiary))
-            .padding(6).height(statusBarHeightPx).alignItems(AlignItems.Center).width(Length.percent(100)), SurfaceRole.toolbar);
+        rightKids ~= Label(right, LabelStyle.tertiary);
+
+        return hintSurface(
+            HStack(
+                HStack(leftKids).spacing(4).alignItems(AlignItems.Center),
+                Spacer(),
+                HStack(rightKids).spacing(10).alignItems(AlignItems.Center)
+            ).paddingXY(10, 4).height(statusBarHeightPx).alignItems(AlignItems.Center).width(Length.percent(100)),
+            SurfaceRole.toolbar);
     }
 
     private Widget buildModal(Modal m)
     {
-        Widget[] bar = [Label(m.title, LabelStyle.title3), Spacer()];
-        bar ~= m.actions();
-        bar ~= Btn("Close", () @trusted { closeModal(); });
-        auto header = hintSurface(HStack(bar).spacing(6).padding(8).height(topBarHeightPx).alignItems(AlignItems.Center)
-            .width(Length.percent(100)), SurfaceRole.toolbar);
+        Widget[] leftBar = [Label(m.title, LabelStyle.title3)];
+        Widget[] rightBar;
+        rightBar ~= m.actions();
+        rightBar ~= Btn("Close", () @trusted { closeModal(); });
+        WindowChromeMode mode;
+        WindowControlActions winActs;
+        chromeState(mode, winActs);
+        auto header = WindowTitleBar(mode, leftBar, rightBar, winActs, topBarHeightPx);
         return VStack(header, Separator(),
             ScrollArea_("modal:" ~ m.title, VStack(m.build()).padding(pagePaddingPx).spacing(12)
                 .alignItems(AlignItems.Stretch).width(Length.percent(100))))
@@ -789,6 +991,9 @@ class DevCenterApp
     void toggleTheme()
     {
         darkOverride = true;
+        themePref = !isDark ? "dark" : "light";
+        uiSettings.themePreference = themePref;
+        saveAppearanceSettings(dataRootPath, uiSettings);
         applyTheme(!isDark, true);
     }
 
@@ -796,7 +1001,7 @@ class DevCenterApp
     {
         isDark = dark;
         if (animate)
-            app.theme.setMode(dark ? ThemeMode.dark : ThemeMode.light);
+            app.theme.setMode(dark ? ThemeMode.dark : ThemeMode.light, 150f);
         else
             app.theme.reset(dark ? ThemeMode.dark : ThemeMode.light);
         version (Windows)
@@ -846,6 +1051,12 @@ class DevCenterApp
             return extensionsStorePanel !is null ? extensionsStorePanel.build() : Muted("Loading…");
         case Page.helpers:
             return helpersPanel !is null ? helpersPanel.build() : Muted("Loading…");
+        case Page.fonts:
+            if (fontPreviewPanel is null)
+                fontPreviewPanel = new FontPreviewPanel(dataRootPath);
+            return fontPreviewPanel.build();
+        case Page.settings:
+            return buildSettings();
         }
     }
 
@@ -863,27 +1074,30 @@ class DevCenterApp
         }
     }
 
-    private Widget homeCard(string title, string body, string action, size_t target)
+    private Widget homeCard(string title, string body, string action, size_t target, float wrapW)
     {
-        return InfoCard(title, body, PrimaryBtn(action, () @trusted { showPage(target); }));
+        return InfoCardWrapped(title, body, wrapW, PrimaryBtn(action, () @trusted { showPage(target); }));
     }
 
     private Widget buildHome()
     {
         auto w = contentWidth();
+        const twoCol = w >= 760;
+        const cardColW = twoCol ? (w - 16f) * 0.5f : w;
+        const cardWrapW = cardColW > 80f ? cardColW - 44f : 80f;
         // Two cards per row when wide enough.
         Widget[] cards = [
-            homeCard("Browse Projects", "Explore templates, discover local projects, and manage your workspace.", "Open Browser", Page.browse),
-            homeCard("Tool Status", "Overview of installed development tools, PATH variables, and available missing tools.", "View Dashboard", Page.tools),
-            homeCard("Workflow templates", "Browse full workflow files to copy. Not GitHub Marketplace actions — real templates.", "Open store", Page.workflows),
-            homeCard("Install or add", "Add Infrastructure as Code (OpenTofu) or project technologies (frameworks, runtimes) to this repo.", "Install or add…", Page.install),
-            homeCard("Stack Advisor", "Choose host OS, target platform, and toolchain—WSL vs MinGW vs MSVC and cross-build paths explained.", "Open advisor", Page.advisor),
-            homeCard("WSL", "List distros, set the default, read which Linux to pick, and open Windows WSL Settings.", "Manage WSL", Page.wsl),
-            homeCard("Flutter", "Ecosystem management: community version bridges, control-plane advisory, and docs.", "Manage Flutter", Page.flutter),
-            homeCard("Rules", "Templates installed on this computer, and the rule layers for the open repository. Layers can be read with no repository selected.", "Open the rules editor", Page.rules),
+            homeCard("Browse Projects", "Explore templates, discover local projects, and manage your workspace.", "Open Browser", Page.browse, cardWrapW),
+            homeCard("Tool Status", "Overview of installed development tools, PATH variables, and available missing tools.", "View Dashboard", Page.tools, cardWrapW),
+            homeCard("Workflow templates", "Browse full workflow files to copy. Not GitHub Marketplace actions — real templates.", "Open store", Page.workflows, cardWrapW),
+            homeCard("Install or add", "Add Infrastructure as Code (OpenTofu) or project technologies (frameworks, runtimes) to this repo.", "Install or add…", Page.install, cardWrapW),
+            homeCard("Stack Advisor", "Choose host OS, target platform, and toolchain—WSL vs MinGW vs MSVC and cross-build paths explained.", "Open advisor", Page.advisor, cardWrapW),
+            homeCard("WSL", "List distros, set the default, read which Linux to pick, and open Windows WSL Settings.", "Manage WSL", Page.wsl, cardWrapW),
+            homeCard("Flutter", "Ecosystem management: community version bridges, control-plane advisory, and docs.", "Manage Flutter", Page.flutter, cardWrapW),
+            homeCard("Rules", "Templates installed on this computer, and the rule layers for the open repository. Layers can be read with no repository selected.", "Open the rules editor", Page.rules, cardWrapW),
         ];
         Widget[] rows;
-        if (w >= 760)
+        if (twoCol)
         {
             for (size_t i = 0; i < cards.length; i += 2)
             {
@@ -976,6 +1190,7 @@ class DevCenterApp
                 selectedOwner = r.owner;
                 selectedRepoPath = r.fullPath;
                 repoTab = 0;
+                nav.updateCrumbs(crumbsForPage(Page.browse));
                 uiRebuild();
             });
         }
@@ -1267,6 +1482,224 @@ variable "example" {
         return Col(kids).spacing(12);
     }
 
+    // --- Settings -----------------------------------------------------------------------
+
+    private void applyCodeRootPath(string nextRoot)
+    {
+        auto cleaned = nextRoot.strip;
+        if (!cleaned.length)
+            return;
+        if (!exists(cleaned) || !isDir(cleaned))
+        {
+            uiMessage("Code root", "Folder does not exist:\n" ~ cleaned);
+            return;
+        }
+        codeRoot = cleaned;
+        settingsCodeRoot = cleaned;
+        uiSettings.codeRoot = cleaned;
+        saveAppearanceSettings(dataRootPath, uiSettings);
+        rulesEditorPanel = null;
+        reposLoad = Load.idle;
+        refreshReposAsync();
+        uiRebuild();
+    }
+
+    private Widget buildSettings()
+    {
+        import modules.infra.os_open : openPath;
+
+        static immutable string[] fontFaces = [
+            CODE_FONT_CASCADIA_MONO, CODE_FONT_JETBRAINS_MONO, CODE_FONT_FIRA_CODE, CODE_FONT_IOSEVKA, CODE_FONT_MONASPACE,
+        ];
+        static immutable string[] fontLabels = [
+            "Cascadia Mono (recommended default)", "JetBrains Mono", "Fira Code", "Iosevka", "GitHub Monaspace (Neon)",
+        ];
+        static immutable string[] shellItems = ["auto", "nushell", "powershell", "cmd", "bash", "zsh", "fish", "sh"];
+        static immutable const(char)[][] themeOptions = ["System", "Light", "Dark"];
+
+        const w = contentWidth() - 48;
+        const selectedFace = fontFaces[settingsFontIndex.value < fontFaces.length ? settingsFontIndex.value : 0];
+        size_t themeSel = themePref == "light" ? 1 : (themePref == "dark" ? 2 : 0);
+
+        auto workspaceSection = settingAnchor(deepLink, "workspace.code_root", Card(
+            Label("Workspace & Code Root", LabelStyle.title3),
+            Muted("Root directory scanned for Git repositories, org rules, and project templates.", w),
+            Field(&settingsCodeRoot, "e.g. Z:\\code", () @trusted { applyCodeRootPath(settingsCodeRoot.value); }),
+            Actions(
+                Act("Browse…", () @trusted {
+                    auto picked = uiBrowseFolder("Select Code Root Directory", codeRoot);
+                    if (picked.length)
+                        applyCodeRootPath(picked);
+                }, ButtonVariant.secondary),
+                Act("Apply & Rescan", () @trusted { applyCodeRootPath(settingsCodeRoot.value); }, ButtonVariant.accent),
+                Act("Open Folder", () @trusted { openPath(codeRoot); }),
+                Act("Reset Default", () @trusted {
+                    string envRoot = environment.get("CODE_ROOT");
+                    string defRoot = envRoot.length ? envRoot : `Z:\code`;
+                    uiSettings.codeRoot = "";
+                    saveAppearanceSettings(dataRootPath, uiSettings);
+                    if (exists(defRoot) && isDir(defRoot))
+                        applyCodeRootPath(defRoot);
+                    else
+                    {
+                        codeRoot = defRoot;
+                        settingsCodeRoot = defRoot;
+                        uiRebuild();
+                    }
+                })
+            )
+        ));
+
+        auto themeSection = settingAnchor(deepLink, "appearance.theme", Card(
+            Label("Theme & Scaling", LabelStyle.title3),
+            Muted("Switch Light/Dark theme, adjust UI zoom (Ctrl++ / Ctrl+- / Ctrl+0), or press F12 to toggle the live layout inspector.", w),
+            Chips(cast(const(char)[][]) themeOptions, themeSel, (size_t idx) @trusted {
+                if (idx == 0)
+                {
+                    themePref = "system";
+                    darkOverride = false;
+                    version (Windows)
+                        applyTheme(systemPrefersDark(), true);
+                }
+                else
+                {
+                    themePref = idx == 1 ? "light" : "dark";
+                    darkOverride = true;
+                    applyTheme(idx == 2, true);
+                }
+                uiSettings.themePreference = themePref;
+                saveAppearanceSettings(dataRootPath, uiSettings);
+            }, w),
+            WideRow(
+                Label(format("UI Zoom: %.0f%%", app.dew.userZoom * 100f), LabelStyle.headline),
+                Btn("Zoom Out (−)", () @trusted { setAppZoom(app.dew.userZoom - 0.1f); }),
+                Btn("Reset (100%)", () @trusted { setAppZoom(1.0f); }),
+                Btn("Zoom In (+)", () @trusted { setAppZoom(app.dew.userZoom + 0.1f); }),
+                Spacer(),
+                Btn("Toggle Layout Inspector (F12)", () @trusted { uiToggleInspector(); }, ButtonVariant.bordered)
+            )
+        ));
+
+        auto fontSection = settingAnchor(deepLink, "appearance.fonts", Card(
+            WideRow(
+                Label("Code & Terminal Fonts", LabelStyle.title3),
+                Spacer(),
+                PrimaryBtn("Open Font Comparison Lab", () @trusted { showPage(Page.fonts); })
+            ),
+            Muted("Select the primary monospace font used in Vibrato terminals and code previews, or open the Font Comparison Lab to inspect faces side-by-side.", w),
+            RadioGroup(cast(const(char)[][]) fontLabels, settingsFontIndex),
+            !settingsFontsChecked
+                ? Muted("Checking installed fonts…", w)
+                : (settingsFontInstalled.get(selectedFace, false)
+                    ? Alert(selectedFace ~ " is installed", "Ready for code blocks and repository terminals.", AlertVariant.success)
+                    : Alert(selectedFace ~ " is not installed", "Install with Scriptbook or compare faces in the Font Lab.", AlertVariant.warning)),
+            Toggle("Show ligature demo line", uiSettings.codeFontLigatures, (bool on) @trusted {
+                uiSettings.codeFontLigatures = on;
+                saveAppearanceSettings(dataRootPath, uiSettings);
+                uiRebuild();
+            }),
+            Actions(
+                Act("Save Font Choice", () @trusted {
+                    uiSettings.codeFontFace = selectedFace;
+                    saveAppearanceSettings(dataRootPath, uiSettings);
+                    uiMessage("Fonts", "Saved default code font: " ~ selectedFace);
+                }, ButtonVariant.accent),
+                Act(settingsFontInstalling ? "Installing…" : "Install Selected Font", () @trusted {
+                    auto res = launchFontInstall(selectedFace, dataRootPath);
+                    uiMessage(res.ok ? "Font Install" : "Install Unavailable", res.message);
+                    if (res.ok && res.pid !is Pid.init)
+                    {
+                        settingsFontInstalling = true;
+                        auto pid = res.pid;
+                        runAsync("settings-font-install", () { wait(pid); }, (string err) {
+                            settingsFontInstalling = false;
+                            probeSettingsAsync();
+                        });
+                    }
+                }, ButtonVariant.secondary, settingsFontInstalling || !settingsScriptbook || settingsInstallHint.length > 0),
+                Act("Full Appearance Modal…", () @trusted {
+                    showAppearanceSettingsDialog(dataRootPath, (AppearanceSettings s) {
+                        uiSettings = s;
+                        syncSettingsControlsFromDisk();
+                        probeSettingsAsync();
+                    });
+                })
+            )
+        ));
+
+        auto terminalSection = settingAnchor(deepLink, "terminal.shell", Card(
+            Label("Repository Terminal", LabelStyle.title3),
+            Muted("Choose preferred shell (auto selects Nushell when nu is on PATH) and env-refresh behavior.", w),
+            ComboBox(cast(const(char)[][]) shellItems, settingsShellIndex, settingsShellOpen, "Shell"),
+            Toggle("Env refresh: inject and run (skip Enter)", uiSettings.envRefreshAutoRun, (bool on) @trusted {
+                uiSettings.envRefreshAutoRun = on;
+                saveAppearanceSettings(dataRootPath, uiSettings);
+                uiRebuild();
+            }),
+            Row(PrimaryBtn("Save Terminal Settings", () @trusted {
+                uiSettings.terminalShell = settingsShellIndex.value < shellItems.length
+                    ? shellItems[settingsShellIndex.value] : "auto";
+                saveAppearanceSettings(dataRootPath, uiSettings);
+                uiMessage("Terminal", "Saved preferred shell: " ~ uiSettings.terminalShell);
+            }))
+        ));
+
+        auto explorerSection = settingAnchor(deepLink, "system.file_manager", Card(
+            Label("File Manager Integration", LabelStyle.title3),
+            Muted("Adds DevCentr Vibrato folder context-menu entries (New File, New Project, New Installer, Open).", w),
+            Label(settingsExplorerStatus, LabelStyle.tertiary),
+            Actions(
+                Act("Install File-Manager Menu", () @trusted {
+                    import modules.shell_integration.explorer_menu : installExplorerMenu;
+
+                    string msg;
+                    settingsExplorerStatus = "Installing…";
+                    runAsync("explorer-install", () { msg = installExplorerMenu(); }, (string err) {
+                        uiMessage("File-manager integration", err.length ? err : msg);
+                        probeSettingsAsync();
+                    });
+                }),
+                Act("Remove Menu", () @trusted {
+                    import modules.shell_integration.explorer_menu : uninstallExplorerMenu;
+
+                    string msg;
+                    settingsExplorerStatus = "Removing…";
+                    runAsync("explorer-remove", () { msg = uninstallExplorerMenu(); }, (string err) {
+                        uiMessage("File-manager integration", err.length ? err : msg);
+                        probeSettingsAsync();
+                    });
+                })
+            )
+        ));
+
+        auto updatesSection = settingAnchor(deepLink, "updates.vibrato", Card(
+            WideRow(
+                Label("Updates, Diagnostics & About", LabelStyle.title3),
+                Spacer(),
+                Badge("v" ~ vibratoVersion, BadgeVariant.secondary)
+            ),
+            Muted(updateStatus.length ? "Status: " ~ updateStatus : "Check GitHub Releases for newer Vibrato builds or inspect application logs.", w),
+            Actions(
+                Act(updateChecking ? "Checking…" : "Check for Updates", () @trusted { checkForUpdatesAsync(true); },
+                    ButtonVariant.accent, updateChecking),
+                Act("Open Log Folder", () @trusted { openLogFolder(); }),
+                Act("About Vibrato", () @trusted { showAboutDialog(); }),
+                Act("Online Docs", () @trusted { openHelp(); }),
+                Act("Send Feedback…", () @trusted { reportIssue(); })
+            )
+        ));
+
+        return Col(
+            PageHeader("Settings", "Workspace paths, theme, zoom, fonts, terminal shell, and Vibrato updates."),
+            workspaceSection,
+            themeSection,
+            fontSection,
+            terminalSection,
+            explorerSection,
+            updatesSection
+        ).spacing(12);
+    }
+
     static string getHomeDir()
     {
         version (Windows)
@@ -1382,19 +1815,57 @@ private int runApp(string[] args)
     }
     if (args.canFind("--self-test"))
         return selfTest(dc);
+    if (args.canFind("--dump-tree"))
+        return dumpTreeCli(dc);
 
     version (Windows)
     {
         dc.host = new Win32Host(&dc.app);
         setUiHost(dc.host);
         dc.app.init((ref UiBuilder ui) @trusted => dc.buildRoot(ui));
-        dc.isDark = systemPrefersDark();
+        dc.initNavigation();
+        if (dc.themePref == "light")
+        {
+            dc.darkOverride = true;
+            dc.isDark = false;
+        }
+        else if (dc.themePref == "dark")
+        {
+            dc.darkOverride = true;
+            dc.isDark = true;
+        }
+        else
+            dc.isDark = systemPrefersDark();
         dc.app.theme.reset(dc.isDark ? ThemeMode.dark : ThemeMode.light);
         dc.host.onTick = () { dc.tick(); };
         dc.host.onSystemTheme = (bool dark) {
-            // OS theme changed: drop any manual override and follow the OS again.
+            if (dc.themePref != "system")
+                return;
             dc.darkOverride = false;
             dc.applyTheme(dark, true);
+        };
+        dc.host.onZoomChanged = (float z) {
+            dc.uiSettings.uiZoom = z;
+            saveAppearanceSettings(dc.dataRootPath, dc.uiSettings);
+        };
+        dc.host.onAnimTick = (float dtMs) {
+            const keep = dc.deepLink.tick(dtMs);
+            if (!keep)
+                dc.app.requestRebuild();
+            return keep;
+        };
+        dc.host.onPostLayout = () {
+            if (!dc.deepLink.pendingScroll)
+                return false;
+            dc.deepLink.pendingScroll = false;
+            const svId = scrollAreaNodeId("page");
+            float sy = scrollOffset("page");
+            if (svId.valid && resolveDeepLinkScroll(dc.app.dew.ui.store, svId, dc.deepLink.targetId, sy))
+            {
+                setScrollOffset("page", sy);
+                return true;
+            }
+            return false;
         };
         dc.host.onKeyPre = (KeyEvent ev) {
             if (ev.key == "Escape" && topModal() !is null && !dc.standalone)
@@ -1410,7 +1881,7 @@ private int runApp(string[] args)
             return false;
         };
         const title = specialized ? specializedModeTitle(la) : "DevCentr Vibrato";
-        if (!dc.host.create(title, specialized ? 760 : 1280, specialized ? 620 : 820))
+        if (!dc.host.create(title, specialized ? 760 : 1280, specialized ? 620 : 820, WindowChromeMode.rimless))
         {
             reportFatal("DevCentr Vibrato could not create its window", "See the log for the Win32 error.");
             return 1;
@@ -1432,9 +1903,33 @@ private int runApp(string[] args)
         return selfTest(dc);
 }
 
+private int dumpTreeCli(DevCenterApp dc)
+{
+    import std.stdio : writeln;
+    import ui.host.headless : HeadlessHost;
+    import dew.inspect : auditLayout, dumpTree;
+
+    auto host = new HeadlessHost();
+    setUiHost(host);
+    setTextMeasure(&defaultTextMeasure);
+    dc.app.init((ref UiBuilder ui) @trusted => dc.buildRoot(ui));
+    dc.initNavigation();
+    dc.app.dew.resize(1280, 820);
+    dc.app.rebuild();
+    fixIntrinsicSizes(dc.app.dew.ui.store, dc.app.dew.root);
+    layoutTree(dc.app.dew.ui.store, dc.app.dew.root, dc.app.dew.width, dc.app.dew.height);
+    dc.app.frame(0);
+    writeln(dumpTree(dc.app.dew.ui.store, dc.app.dew.root));
+    auto issues = auditLayout(dc.app.dew.ui.store, dc.app.dew.root, dc.app.dew.list);
+    writeln("Audit issues: ", issues.length);
+    foreach (ref iss; issues)
+        writeln("  [", iss.kind, "] ", iss.detail, " text=", iss.text);
+    return 0;
+}
+
 /// Build every page and dialog without a window (`--self-test`, and the default on
-/// non-Windows hosts). Background loads are pumped until they settle. Returns the
-/// number of screens that failed to build (0 = pass).
+/// non-Windows hosts). Background loads are pumped until they settle, and `dew.inspect.auditLayout`
+/// checks every rendered screen for text overflow, cramped padding, or parent clipping.
 private int selfTest(DevCenterApp dc)
 {
     import core.thread : Thread;
@@ -1442,27 +1937,49 @@ private int selfTest(DevCenterApp dc)
     import std.algorithm : sort;
     import std.stdio : writeln, stdout;
     import ui.host.headless : HeadlessHost;
+    import dew.inspect : auditLayout, LayoutIssueKind;
 
     auto host = new HeadlessHost();
     setUiHost(host);
     setTextMeasure(&defaultTextMeasure);
     dc.app.init((ref UiBuilder ui) @trusted => dc.buildRoot(ui));
+    dc.initNavigation();
     dc.app.dew.resize(1280, 820);
 
     int failures;
+    int layoutIssueCount;
     void render(string what)
     {
         dc.app.rebuild();
         fixIntrinsicSizes(dc.app.dew.ui.store, dc.app.dew.root);
         layoutTree(dc.app.dew.ui.store, dc.app.dew.root, dc.app.dew.width, dc.app.dew.height);
+        if (dc.deepLink.pendingScroll)
+        {
+            const svId = scrollAreaNodeId("page");
+            float sy = scrollOffset("page");
+            if (svId.valid && resolveDeepLinkScroll(dc.app.dew.ui.store, svId, dc.deepLink.targetId, sy))
+            {
+                setScrollOffset("page", sy);
+                layoutTree(dc.app.dew.ui.store, dc.app.dew.root, dc.app.dew.width, dc.app.dew.height);
+            }
+            dc.deepLink.pendingScroll = false;
+        }
         if (clampScrollAreas(dc.app.dew.ui.store))
             layoutTree(dc.app.dew.ui.store, dc.app.dew.root, dc.app.dew.width, dc.app.dew.height);
         dc.app.frame(0);
         const nodes = dc.app.dew.ui.store.length;
+        auto issues = auditLayout(dc.app.dew.ui.store, dc.app.dew.root, dc.app.dew.list);
         if (dc.lastBuildError.length)
         {
             failures++;
             writeln("FAIL  ", what, ": ", dc.lastBuildError);
+        }
+        else if (issues.length)
+        {
+            layoutIssueCount += cast(int) issues.length;
+            writeln("LAYOUT ISSUE (", issues.length, ") on ", what);
+            foreach (ref iss; issues)
+                writeln("      ", iss.kind, ": ", iss.detail, " text=\"", iss.text, "\"");
         }
         else
             writeln("ok    ", what, " (", nodes, " nodes)");
@@ -1510,13 +2027,34 @@ private int selfTest(DevCenterApp dc)
         }
         dc.repoTab = 0;
     }
+    // Settings deep-link + navigation back/forward + zoom test.
+    dc.deepLinkToSetting("updates.vibrato");
+    render("Settings (deep-link updates.vibrato)");
+    assert(dc.page == Page.settings);
+    assert(dc.deepLink.isHighlighted("updates.vibrato"));
+    assert(dc.app.pointer(mouseBack(20, 20)));
+    render("Nav back via mouseBack");
+    assert(dc.app.pointer(mouseForward(20, 20)));
+    render("Nav forward via mouseForward");
+
     // Theme switch.
     dc.applyTheme(!dc.isDark, false);
     render("Home (theme toggled)");
     dc.applyTheme(!dc.isDark, false);
 
+    // Feedback modal with pre-captured screenshot.
+    showFeedbackModal(dc.dataRootPath, "Home");
+    render("Dialog Feedback (with screenshot)");
+    while (topModal() !is null)
+        closeModal();
+
     // Dialogs.
-    import modules.appearance.settings_dialog : showAppearanceSettingsDialog;
+    import modules.appearance.settings;
+import modules.appearance.fonts;
+import modules.appearance.font_install;
+import modules.appearance.font_preview : FontPreviewPanel;
+import modules.appearance.settings_dialog : showAppearanceSettingsDialog;
+import modules.feedback.dialog : showFeedbackModal;
     import modules.content_create.installer_create : showNewInstallerDialog;
     import modules.content_create.project_create : showNewProjectDialog;
     import modules.content_create.ui : showNewFileLauncher;
@@ -1557,10 +2095,11 @@ private int selfTest(DevCenterApp dc)
             closeModal();
     }
     pump(5.seconds);
-    writeln(failures ? "SELF-TEST FAILED: " : "SELF-TEST PASSED: ", failures, " failing screen(s); ",
-        host.messages.length, " message box(es) shown");
+    const totalFails = failures + layoutIssueCount;
+    writeln(totalFails ? "SELF-TEST FAILED: " : "SELF-TEST PASSED: ", failures, " failing screen(s), ",
+        layoutIssueCount, " layout issue(s); ", host.messages.length, " message box(es) shown");
     foreach (m; host.messages)
         writeln("      message: ", m.length > 160 ? m[0 .. 160] ~ "…" : m);
-    logInfo("Self-test finished with " ~ to!string(failures) ~ " failure(s)");
-    return failures ? 2 : 0;
+    logInfo("Self-test finished with " ~ to!string(failures) ~ " failure(s) and " ~ to!string(layoutIssueCount) ~ " layout issue(s)");
+    return totalFails ? 2 : 0;
 }

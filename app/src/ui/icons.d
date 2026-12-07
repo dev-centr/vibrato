@@ -1,87 +1,262 @@
 /**
- * Chrome icons for Vibrato.
+ * Chrome & sidebar vector icons for Vibrato (built on `dew.icon`).
  *
- * Canonical vectors live under `assets/icons/` as Themed SVG (source SVG +
- * `*.theme.json` with light/dark/extended presets and CSS custom-property
- * defaults). Native DUI/Dew does not inherit host CSS vars yet, so chrome
- * buttons use compact geometric glyphs here and switch with the app theme.
- * Bake `fixed` / `paired-fixed` outputs with `@devcentr/themed-svg` when a
- * raster or path renderer is wired; keep motion in CSS `@keyframes` inside
- * the source SVG (SMIL is out of scope for the themed-svg security model).
+ * Replaces single-color Unicode symbol fallbacks with crisp multi-slot
+ * vector geometry that recolors dynamically with Light / Dark themes.
  */
 module ui.icons;
 
 import dui;
-import ui.kit;
 
-/// Toolbar / status icons that are not page-nav entries.
+/// Toolbar / status icons.
 enum ChromeIcon
 {
     sun,
     moon,
     settings,
-    tasks,
-    update,
+    feedback,
     home,
+    refresh,
+    inspect,
 }
 
-/// Glyph for a sidebar page index (order matches `Page` / `pageLabels` in app.d).
-string pageGlyph(size_t pageIndex) @safe pure nothrow
-{
-    static immutable string[] glyphs = [
-        "⌂", // home
-        "▤", // browse
-        "◈", // project
-        "⚒", // tools
-        "⇉", // workflows
-        "⧉", // infra
-        "+", // install
-        "◎", // advisor
-        "▦", // wsl
-        "✦", // flutter
-        "☑", // tasks
-        "☰", // rules
-        "▣", // extensions
-        "⌁", // helpers
-    ];
-    if (pageIndex >= glyphs.length)
-        return "•";
-    return glyphs[pageIndex];
-}
+// Sidebar / Vibrato-specific multi-slot vector glyphs (24x24 viewBox)
+static immutable IconGlyph iconProjects = IconGlyph("projects", 24f, [
+    IconLayer(IconColorSlot.fg, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.moveTo(3f, 6.5f),
+        IconPrim.lineTo(9.2f, 6.5f),
+        IconPrim.lineTo(11.2f, 8.8f),
+        IconPrim.lineTo(20.5f, 8.8f),
+        IconPrim.lineTo(20.5f, 19f),
+        IconPrim.lineTo(3f, 19f),
+        IconPrim.close(),
+    ]),
+    IconLayer(IconColorSlot.accent, false, 1.6f, true, ColorRgba.init, [
+        IconPrim.line(7f, 13.8f, 17f, 13.8f),
+    ]),
+]);
 
-string chromeGlyph(ChromeIcon icon) @safe pure nothrow
+static immutable IconGlyph iconAnalysis = IconGlyph("analysis", 24f, [
+    IconLayer(IconColorSlot.fg, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.moveTo(12f, 3.5f),
+        IconPrim.lineTo(20f, 12f),
+        IconPrim.lineTo(12f, 20.5f),
+        IconPrim.lineTo(4f, 12f),
+        IconPrim.close(),
+    ]),
+    IconLayer(IconColorSlot.accent, true, 0f, true, ColorRgba.init, [
+        IconPrim.circle(12f, 12f, 2.4f),
+    ]),
+]);
+
+static immutable IconGlyph iconTools = IconGlyph("tools", 24f, [
+    IconLayer(IconColorSlot.fg, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.line(5f, 19f, 14f, 10f),
+        IconPrim.moveTo(13.5f, 6.5f),
+        IconPrim.lineTo(17.5f, 10.5f),
+        IconPrim.lineTo(19.5f, 8.5f),
+        IconPrim.lineTo(15.5f, 4.5f),
+        IconPrim.close(),
+    ]),
+    IconLayer(IconColorSlot.accent, false, 1.7f, true, ColorRgba.init, [
+        IconPrim.line(16.5f, 13.5f, 19.5f, 19f),
+    ]),
+]);
+
+static immutable IconGlyph iconWorkflows = IconGlyph("workflows", 24f, [
+    IconLayer(IconColorSlot.fg, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.rect(3.5f, 4.5f, 6.5f, 5.5f, 1f),
+        IconPrim.rect(14f, 14f, 6.5f, 5.5f, 1f),
+    ]),
+    IconLayer(IconColorSlot.accent, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.moveTo(10f, 7.2f),
+        IconPrim.lineTo(17.2f, 7.2f),
+        IconPrim.lineTo(17.2f, 14f),
+    ]),
+]);
+
+static immutable IconGlyph iconInfra = IconGlyph("infra", 24f, [
+    IconLayer(IconColorSlot.fg, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.rect(4f, 4f, 16f, 5.5f, 1.5f),
+        IconPrim.rect(4f, 14.5f, 16f, 5.5f, 1.5f),
+    ]),
+    IconLayer(IconColorSlot.accent, true, 0f, true, ColorRgba.init, [
+        IconPrim.circle(7.2f, 6.75f, 1.1f),
+        IconPrim.circle(7.2f, 17.25f, 1.1f),
+    ]),
+]);
+
+static immutable IconGlyph iconInstall = IconGlyph("install", 24f, [
+    IconLayer(IconColorSlot.accent, false, 1.85f, true, ColorRgba.init, [
+        IconPrim.circle(12f, 12f, 8.5f),
+        IconPrim.line(12f, 8f, 12f, 16f),
+        IconPrim.line(8f, 12f, 16f, 12f),
+    ]),
+]);
+
+static immutable IconGlyph iconAdvisor = IconGlyph("advisor", 24f, [
+    IconLayer(IconColorSlot.fg, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.circle(12f, 12f, 8.5f),
+    ]),
+    IconLayer(IconColorSlot.accent, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.moveTo(10f, 14f),
+        IconPrim.lineTo(15.5f, 8.5f),
+        IconPrim.lineTo(14f, 14f),
+        IconPrim.close(),
+    ]),
+]);
+
+static immutable IconGlyph iconWsl = IconGlyph("wsl", 24f, [
+    IconLayer(IconColorSlot.fg, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.rect(3.5f, 4.5f, 17f, 15f, 2f),
+    ]),
+    IconLayer(IconColorSlot.accent, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.moveTo(7.5f, 9.5f),
+        IconPrim.lineTo(10.5f, 12f),
+        IconPrim.lineTo(7.5f, 14.5f),
+        IconPrim.line(12f, 14.5f, 16.5f, 14.5f),
+    ]),
+]);
+
+static immutable IconGlyph iconFlutter = IconGlyph("flutter", 24f, [
+    IconLayer(IconColorSlot.accent, false, 1.8f, true, ColorRgba.init, [
+        IconPrim.moveTo(13.5f, 3.5f),
+        IconPrim.lineTo(5.5f, 11.5f),
+        IconPrim.lineTo(8.5f, 14.5f),
+        IconPrim.lineTo(19.5f, 3.5f),
+        IconPrim.moveTo(14f, 11.5f),
+        IconPrim.lineTo(10f, 15.5f),
+        IconPrim.lineTo(14f, 19.5f),
+        IconPrim.lineTo(19.5f, 19.5f),
+    ]),
+]);
+
+static immutable IconGlyph iconTasks = IconGlyph("tasks", 24f, [
+    IconLayer(IconColorSlot.fg, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.rect(4f, 4f, 16f, 16f, 2.5f),
+    ]),
+    IconLayer(IconColorSlot.success, false, 1.9f, true, ColorRgba.init, [
+        IconPrim.moveTo(8f, 12.2f),
+        IconPrim.lineTo(10.8f, 15f),
+        IconPrim.lineTo(16.2f, 9f),
+    ]),
+]);
+
+static immutable IconGlyph iconRules = IconGlyph("rules", 24f, [
+    IconLayer(IconColorSlot.fg, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.line(4.5f, 7f, 19.5f, 7f),
+        IconPrim.line(4.5f, 12f, 19.5f, 12f),
+        IconPrim.line(4.5f, 17f, 15f, 17f),
+    ]),
+    IconLayer(IconColorSlot.accent, true, 0f, true, ColorRgba.init, [
+        IconPrim.circle(18f, 17f, 2f),
+    ]),
+]);
+
+static immutable IconGlyph iconExtensions = IconGlyph("extensions", 24f, [
+    IconLayer(IconColorSlot.fg, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.rect(4f, 10.5f, 9.5f, 9.5f, 1.5f),
+        IconPrim.rect(4f, 4f, 6.5f, 4.5f, 1f),
+    ]),
+    IconLayer(IconColorSlot.accent, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.rect(13.5f, 4f, 6.5f, 6.5f, 1.5f),
+    ]),
+]);
+
+static immutable IconGlyph iconHelpers = IconGlyph("helpers", 24f, [
+    IconLayer(IconColorSlot.fg, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.circle(12f, 12f, 8.5f),
+    ]),
+    IconLayer(IconColorSlot.warning, false, 1.85f, true, ColorRgba.init, [
+        IconPrim.moveTo(13f, 6.5f),
+        IconPrim.lineTo(9f, 12.5f),
+        IconPrim.lineTo(12.5f, 12.5f),
+        IconPrim.lineTo(11f, 17.5f),
+    ]),
+]);
+
+static immutable IconGlyph iconFonts = IconGlyph("fonts", 24f, [
+    IconLayer(IconColorSlot.fg, false, 1.85f, true, ColorRgba.init, [
+        IconPrim.moveTo(5f, 19f),
+        IconPrim.lineTo(10.5f, 5f),
+        IconPrim.lineTo(16f, 19f),
+        IconPrim.line(7f, 14.2f, 14f, 14.2f),
+    ]),
+    IconLayer(IconColorSlot.accent, false, 1.75f, true, ColorRgba.init, [
+        IconPrim.line(17f, 11f, 21f, 11f),
+        IconPrim.line(19f, 11f, 19f, 19f),
+    ]),
+]);
+
+static immutable IconGlyph iconVibratoMark = IconGlyph("vibrato-mark", 24f, [
+    IconLayer(IconColorSlot.accent, false, 2.1f, true, ColorRgba.init, [
+        IconPrim.moveTo(3f, 7f),
+        IconPrim.cubicTo(6f, 7f, 8.5f, 18f, 12f, 18f),
+        IconPrim.cubicTo(15.5f, 18f, 18f, 7f, 21f, 7f),
+    ]),
+]);
+
+const(IconGlyph)* chromeGlyphPtr(ChromeIcon icon) @safe pure nothrow
 {
     final switch (icon)
     {
     case ChromeIcon.sun:
-        return "☀";
+        return &iconSun;
     case ChromeIcon.moon:
-        return "☾";
+        return &iconMoon;
     case ChromeIcon.settings:
-        return "⚙";
-    case ChromeIcon.tasks:
-        return "☑";
-    case ChromeIcon.update:
-        return "↻";
+        return &iconSettingsCog;
+    case ChromeIcon.feedback:
+        return &iconFeedback;
     case ChromeIcon.home:
-        return "⌂";
+        return &iconHome;
+    case ChromeIcon.refresh:
+        return &iconRefresh;
+    case ChromeIcon.inspect:
+        return &iconInspect;
     }
 }
 
-/// Compact themed toolbar icon button.
+/// Vector icon for a sidebar page index (matches `Page` / `pageLabels` in app.d).
+const(IconGlyph)* pageIcon(size_t pageIndex) @safe pure nothrow
+{
+    static immutable const(IconGlyph)*[] icons = [
+        &iconHome,       // home
+        &iconProjects,   // browse
+        &iconAnalysis,   // project
+        &iconTools,      // tools
+        &iconWorkflows,  // workflows
+        &iconInfra,      // infra
+        &iconInstall,    // install
+        &iconAdvisor,    // advisor
+        &iconWsl,        // wsl
+        &iconFlutter,    // flutter
+        &iconTasks,      // tasks
+        &iconRules,      // rules
+        &iconExtensions, // extensions
+        &iconHelpers,    // helpers
+        &iconFonts,      // fonts
+        &iconSettingsCog,// settings
+    ];
+    if (pageIndex >= icons.length)
+        return &iconVibratoMark;
+    return icons[pageIndex];
+}
+
+/// Compact themed vector icon button for the top bar and toolbars.
 Widget themedIconButton(ChromeIcon icon, ClickHandler onClick,
     ButtonVariant variant = ButtonVariant.plain, bool disabled = false) @safe
 {
-    return IconButton(chromeGlyph(icon), onClick, variant, disabled);
+    return VectorIconButton(chromeGlyphPtr(icon), onClick, variant, disabled, 30, 16);
 }
 
-/// Sidebar row: glyph + label, full width, selected highlight.
+/// Sidebar row: crisp multi-slot vector icon + label, full width, selected highlight.
 Widget sidebarNavRow(size_t pageIndex, const(char)[] label, bool selected, ClickHandler onClick) @trusted
 {
     auto row = HStack(
-        Label(pageGlyph(pageIndex), LabelStyle.headline).width(22),
+        VectorIcon(pageIcon(pageIndex), 16),
         Label(label, LabelStyle.secondary).flexGrow(1)
-    ).spacing(8).padding(6).alignItems(AlignItems.Center)
+    ).spacing(8).paddingXY(8, 6).alignItems(AlignItems.Center)
         .width(Length.percent(100)).focusable().onClick(onClick);
     return hintSurface(row, selected ? SurfaceRole.listRowSelected : SurfaceRole.listRow, false, 6);
 }

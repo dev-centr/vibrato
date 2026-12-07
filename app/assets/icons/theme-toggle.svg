@@ -8,18 +8,18 @@
     }
     .glow { animation: moon-glow 1.6s ease-in-out infinite alternate; }
   </style>
-  <!-- Sun -->
+  <!-- Sun: compact solid core + wide clear gap + 8 slender rays (distinct from a settings cog) -->
   <g id="sun" class="glow">
-    <circle data-icon-role="fg-fill" cx="12" cy="12" r="4" fill="#1c2430"/>
-    <g data-icon-role="fg" stroke="#1c2430" stroke-width="1.6" stroke-linecap="round" fill="none">
-      <path d="M12 2v2.2"/>
-      <path d="M12 19.8V22"/>
-      <path d="M2 12h2.2"/>
-      <path d="M19.8 12H22"/>
-      <path d="M4.6 4.6l1.6 1.6"/>
-      <path d="M17.8 17.8l1.6 1.6"/>
-      <path d="M4.6 19.4l1.6-1.6"/>
-      <path d="M17.8 6.2l1.6-1.6"/>
+    <circle data-icon-role="fg-fill" cx="12" cy="12" r="3.6" fill="#1c2430"/>
+    <g data-icon-role="fg" stroke="#1c2430" stroke-width="1.75" stroke-linecap="round" fill="none">
+      <path d="M12 2v3.1"/>
+      <path d="M12 18.9V22"/>
+      <path d="M2 12h3.1"/>
+      <path d="M18.9 12H22"/>
+      <path d="M4.93 4.93l2.19 2.19"/>
+      <path d="M16.88 16.88l2.19 2.19"/>
+      <path d="M4.93 19.07l2.19-2.19"/>
+      <path d="M16.88 7.12l2.19-2.19"/>
     </g>
   </g>
   <!-- Moon (host/theme switch typically swaps which group is shown; both shapes share tokens) -->
