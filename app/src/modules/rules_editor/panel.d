@@ -10,7 +10,7 @@ import std.file : exists;
 
 import modules.extensions_catalog.catalog;
 import modules.infra.ui : openUrlInBrowser;
-import modules.repo_tools.hallmark_toolbar : showEditorSelectorDialog;
+import modules.infra.ui : openUrlInBrowser;
 import modules.rules_editor.highlight;
 import modules.rules_editor.layers;
 import modules.rules_editor.manager_launch;
@@ -234,7 +234,7 @@ class RulesEditorPanel
                     _layerStatus = createLayerFile(current);
                     _layers = resolveRuleLayers(_codeRoot, _repoPath);
                     if (_layerIndex < _layers.length && _layers[_layerIndex].present)
-                        showEditorSelectorDialog(_layers[_layerIndex].path);
+                        openUrlInBrowser(_layers[_layerIndex].path);
                     uiRebuild();
                     return;
                 }
@@ -244,7 +244,7 @@ class RulesEditorPanel
                     uiRebuild();
                     return;
                 }
-                showEditorSelectorDialog(current.path);
+                openUrlInBrowser(current.path);
             }), Btn("Reload", () @trusted {
                 _layerStatus = "Reloading…";
                 reloadLayersAsync();
@@ -314,7 +314,7 @@ class RulesEditorPanel
 
     ClickHandler openEditor(string path)
     {
-        return () @trusted { showEditorSelectorDialog(path); };
+        return () @trusted { openUrlInBrowser(path); };
     }
 
     Widget branchRow(string label, bool selected, bool hasChildren, bool open,

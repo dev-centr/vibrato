@@ -1,0 +1,8 @@
+{
+    "name": "devcentr-vibrato",
+    "description": "DevCentr Vibrato — AI / vibe-coding workspace (Rules, Chat Search, AI Config, Agent Tasks)",
+    "targetType": "none",
+    "dependencies": {
+        "vibrato": { "path": "app" }
+    }
+}

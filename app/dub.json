@@ -1,0 +1,48 @@
+{
+    "name": "vibrato",
+    "description": "DevCentr Vibrato — AI / vibe-coding workspace",
+    "targetType": "executable",
+    "targetName": "Vibrato",
+    "sourcePaths": [
+        "src"
+    ],
+    "stringImportPaths": [
+        "src/modules/services",
+        ".."
+    ],
+    "dependencies": {
+        "dui": "~>0.1.24",
+        "dew": "~>0.1.23",
+        "tgc": "~>0.2.0",
+        "kdl": "~>0.2.0",
+        "json5-dlang": {
+            "repository": "git+https://github.com/dlang-supplemental/json5-dlang.git",
+            "version": "~main"
+        },
+        "context7-submit": {
+            "repository": "git+https://github.com/dev-centr/context7-submit.git",
+            "version": "52ca70473a0ab87c49d707f7e492425a866faac4"
+        }
+    },
+    "subConfigurations": {
+        "context7-submit": "library",
+        "dew": "gpu"
+    },
+    "configurations": [
+        {
+            "name": "default",
+            "targetType": "executable",
+            "mainSourceFile": "src/app.d",
+            "versions": [
+                "Tgc_default"
+            ],
+            "lflags-windows-ldc": [
+                "/SUBSYSTEM:WINDOWS",
+                "/ENTRY:wmainCRTStartup"
+            ],
+            "postBuildCommands-windows": [
+                "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/set-exe-icon.ps1 -ExePath Vibrato.exe -IcoPath assets/icons/vibrato.ico"
+            ]
+        }
+    ]
+}
