@@ -326,7 +326,7 @@ class VibratoApp
         }
         else
         {
-            static immutable IconGlyph iconVibratoCurrent = IconGlyph("vibrato-current", 128f, [
+            static immutable IconGlyph iconVibratoUpgraded = IconGlyph("vibrato-upgraded", 128f, [
                 IconLayer(IconColorSlot.custom, true, 0f, true, ColorRgba(0x16, 0x20, 0x32, 255), [
                     IconPrim.rect(0f, 0f, 128f, 128f, 28f),
                 ]),
@@ -339,7 +339,7 @@ class VibratoApp
                     IconPrim.cubicTo(84f, 108f, 96f, 36f, 108f, 46f),
                 ]),
             ]);
-            static immutable IconGlyph iconVibratoArchived = IconGlyph("vibrato-archived", 48f, [
+            static immutable IconGlyph iconVibratoOriginal = IconGlyph("vibrato-original", 48f, [
                 IconLayer(IconColorSlot.custom, true, 0f, true, ColorRgba(0x0F, 0x17, 0x2A, 255), [
                     IconPrim.rect(0f, 0f, 48f, 48f, 11f),
                 ]),
@@ -355,14 +355,14 @@ class VibratoApp
                     Muted("Archived previous icon assets live in app/assets/icons/history/ in case you want to compare or revert."),
                     HStack(
                         Card(
-                            VectorIcon(&iconVibratoCurrent, 84),
-                            Label("Current (v0.4.0+)", LabelStyle.headline),
-                            Muted("Asymmetric expressive sine wave tile matching DevCentr Home.")
+                            VectorIcon(&iconVibratoOriginal, 84),
+                            Label("Current (original restored)", LabelStyle.headline),
+                            Muted("Symmetric 1.25-period trough-centered sine wave.")
                         ).width(240),
                         Card(
-                            VectorIcon(&iconVibratoArchived, 84),
-                            Label("Original (Archived)", LabelStyle.headline),
-                            Muted("Symmetric 1.25-period trough-centered sine wave.")
+                            VectorIcon(&iconVibratoUpgraded, 84),
+                            Label("Previous (v0.4.0 upgrade, archived)", LabelStyle.headline),
+                            Muted("Asymmetric expressive sine wave tile from the v0.4.0 upgrade.")
                         ).width(240)
                     ).spacing(12).alignItems(AlignItems.Start)
                 )

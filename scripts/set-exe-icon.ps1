@@ -38,12 +38,7 @@ if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) {
     throw "Exe not found: $ExePath"
 }
 if (-not $IcoPath) {
-    $devhomeIco = Join-Path $PSScriptRoot "..\app\assets\icons\devhome.ico"
-    if (Test-Path -LiteralPath $devhomeIco -PathType Leaf) {
-        $IcoPath = $devhomeIco
-    } else {
-        $IcoPath = Join-Path $PSScriptRoot "..\app\assets\icons\vibrato.ico"
-    }
+    $IcoPath = Join-Path $PSScriptRoot "..\app\assets\icons\vibrato.ico"
 }
 if (-not (Test-Path -LiteralPath $IcoPath -PathType Leaf)) {
     throw "Icon not found: $IcoPath"
