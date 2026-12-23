@@ -1,15 +1,16 @@
 = DevCentr Vibrato
 
-Standalone AI / vibe-coding workspace extracted from the DevCentr suite with full git history preserved via git filter-repo.
+Standalone AI / vibe-coding workspace extracted from the DevCentr suite with full git history preserved via `git filter-repo`.
 
 == Included modules
 
-* Rules Editor and Agent Rules Manager launcher (app/src/modules/rules_editor/)
-* Embedded Chat Search / Chat Atlas IPC (app/src/modules/chat_search/)
-* Agent Task List / dropin control plane (app/src/modules/control_plane/)
-* Extensions Catalog (app/src/modules/extensions_catalog/)
-* AI Config, AI Stack Role Topology Composer, AI Providers, AI Client Profiles, Context7 Submit, and AI Changelog Generator (app/src/modules/services/)
-* Vibrato brand icon assets (app/assets/icons/vibrato*) and agent skill (skills/vibrato/)
+* Rules Editor and Agent Rules Manager launcher (`app/src/modules/rules_editor/`)
+* Embedded Chat Search / Chat Atlas IPC (`app/src/modules/chat_search/`)
+* Agent Task List / dropin control plane (`app/src/modules/control_plane/`)
+* Extensions Catalog (`app/src/modules/extensions_catalog/`)
+* AI Config, AI Stack Role Topology Composer, AI Providers, AI Client Profiles, Context7 Submit, and AI Changelog Generator (`app/src/modules/services/`)
+* Settings with standardized Updates & Diagnostics (`app-essentials`), revisitable What's new changelog, and UniConfig handoff
+* Vibrato brand icon assets (`app/assets/icons/vibrato*`) and agent skill (`skills/vibrato/`)
 
 == Build
 
@@ -18,3 +19,7 @@ Standalone AI / vibe-coding workspace extracted from the DevCentr suite with ful
 cd app
 dub build --compiler=ldc2
 ----
+
+== Release & Install
+
+Tagged `v*` releases build `Vibrato-<version>-windows-x64-setup.exe` via Ibex NSIS (`installer.kdl`), emit `latest.json` (`devcentr.update-feed/v1`) and `SHA256SUMS`, and install the `vibrato` shim.

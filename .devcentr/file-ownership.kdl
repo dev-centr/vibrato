@@ -1,0 +1,7 @@
+file-ownership {
+    app "org.devcentr.Vibrato"
+    name "DevCentr Vibrato"
+    path "settings" kind="config" location="$USERPROFILE/.dev-center/vibrato-settings.json" description="Vibrato workspace preferences and changelog version state"
+    path "logs" kind="logs" location="$USERPROFILE/.dev-center/logs/vibrato.log" description="Rotating diagnostic logs"
+    path "extensions" kind="data" location="$USERPROFILE/.dev-center/extensions/catalog.json" description="Installed extensions catalog pointers"
+}

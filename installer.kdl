@@ -1,0 +1,39 @@
+installer {
+    name "DevCentr Vibrato"
+    version "0.4.0"
+    id "org.devcentr.Vibrato"
+    publisher "DevCentr"
+    description "AI and vibe-coding workspace (Rules, Chat Search, AI Config, Agent Tasks)"
+    plugin "nsis"
+    app-kind "gui"
+    exe "Vibrato.exe"
+    path-mode "shim"
+    shim-scope "user"
+    updates {
+        channel "stable"
+        repo "dev-centr/vibrato"
+        feed "https://github.com/dev-centr/vibrato/releases/latest/download/latest.json"
+        mirror "https://devcentr.org/updates/vibrato/latest.json"
+        winget-id "DevCentr.Vibrato"
+    }
+    extras {
+        installDir "$LOCALAPPDATA\\Programs\\Vibrato"
+        outFile "Vibrato-0.4.0-windows-x64-setup.exe"
+        startMenuName "DevCentr Vibrato"
+        startMenuComment "AI and vibe-coding workspace"
+        productCode "{4B9A2F1C-8D31-4E7B-9C12-55A8E03C2190}"
+        requestExecutionLevel "user"
+        upgradeCode "{C36E7A20-6114-4F0D-A8F1-7B2C9401D388}"
+    }
+    files {
+        file "Vibrato.exe"
+        file "vibrato.ico"
+        file "update-config.kdl"
+        file "LICENSE"
+        file "README.adoc"
+        file "VERSION"
+    }
+    shims {
+        shim "vibrato" target="Vibrato.exe"
+    }
+}
