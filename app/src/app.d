@@ -75,7 +75,7 @@ class VibratoApp
 {
     DuiApp duiApp;
     size_t page = Page.rules;
-    size_t settingsTab = 0; // 0=General, 1=Updates & Diagnostics, 2=What's new
+    size_t settingsTab = 0; // 0=General, 1=Updates & Diagnostics, 2=What's new, 3=Icon History
     bool isDark = true;
     string dataRootPath;
     string settingsPath;
@@ -202,7 +202,7 @@ class VibratoApp
 
     private Widget buildSettingsPage() @trusted
     {
-        const(char)[][] tabs = ["General", "Updates & Diagnostics", "What's new"];
+        const(char)[][] tabs = ["General", "Updates & Diagnostics", "What's new", "Icon History"];
         Widget body;
         if (settingsTab == 0)
         {
@@ -276,7 +276,7 @@ class VibratoApp
                 )
             ).spacing(12);
         }
-        else
+        else if (settingsTab == 2)
         {
             Widget[] relCards;
             foreach (ref rel; vibratoChangelogReleases)
@@ -323,6 +323,50 @@ class VibratoApp
                 );
             }
             body = Col(relCards).spacing(10);
+        }
+        else
+        {
+            static immutable IconGlyph iconVibratoCurrent = IconGlyph("vibrato-current", 128f, [
+                IconLayer(IconColorSlot.custom, true, 0f, true, ColorRgba(0x16, 0x20, 0x32, 255), [
+                    IconPrim.rect(0f, 0f, 128f, 128f, 28f),
+                ]),
+                IconLayer(IconColorSlot.custom, false, 2f, true, ColorRgba(0x2A, 0x39, 0x52, 255), [
+                    IconPrim.rect(1f, 1f, 126f, 126f, 27f),
+                ]),
+                IconLayer(IconColorSlot.custom, false, 11f, true, ColorRgba(0xE8, 0xEE, 0xF7, 255), [
+                    IconPrim.moveTo(20f, 40f),
+                    IconPrim.cubicTo(36f, 10f, 52f, 108f, 68f, 108f),
+                    IconPrim.cubicTo(84f, 108f, 96f, 36f, 108f, 46f),
+                ]),
+            ]);
+            static immutable IconGlyph iconVibratoArchived = IconGlyph("vibrato-archived", 48f, [
+                IconLayer(IconColorSlot.custom, true, 0f, true, ColorRgba(0x0F, 0x17, 0x2A, 255), [
+                    IconPrim.rect(0f, 0f, 48f, 48f, 11f),
+                ]),
+                IconLayer(IconColorSlot.custom, false, 4.5f, true, ColorRgba(0xE8, 0xEE, 0xF7, 255), [
+                    IconPrim.moveTo(5.8f, 11.2f),
+                    IconPrim.cubicTo(11f, 0f, 16f, 42.1f, 24f, 42.1f),
+                    IconPrim.cubicTo(32f, 42.1f, 37f, 0f, 42.2f, 11.2f),
+                ]),
+            ]);
+            body = Col(
+                Card(
+                    Label("Icon History", LabelStyle.title3),
+                    Muted("Archived previous icon assets live in app/assets/icons/history/ in case you want to compare or revert."),
+                    HStack(
+                        Card(
+                            VectorIcon(&iconVibratoCurrent, 84),
+                            Label("Current (v0.4.0+)", LabelStyle.headline),
+                            Muted("Asymmetric expressive sine wave tile matching DevCentr Home.")
+                        ).width(240),
+                        Card(
+                            VectorIcon(&iconVibratoArchived, 84),
+                            Label("Original (Archived)", LabelStyle.headline),
+                            Muted("Symmetric 1.25-period trough-centered sine wave.")
+                        ).width(240)
+                    ).spacing(12).alignItems(AlignItems.Start)
+                )
+            ).spacing(12);
         }
         return Col(
             PageHeader("Settings", "DevCentr Vibrato v" ~ vibratoVersion),
