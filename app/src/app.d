@@ -4,8 +4,13 @@ import app_essentials;
 import devcentr.ui : AppThemeOverride, DevCentrSidebarFooter, OpenInUniConfigRow,
     signalAppReadyFromArgs, ThemeSelectorCard, ThemeSelectorOptions, ThemeSyncClient, ThemeSyncMode;
 import dui;
+import dui.controls.icon_picker : AppIconChoice, IconBrandPicker;
 import dui.icons_lucide;
+import dui.layout.stack : SectionHeader;
+import dui.render_settings : RenderingSettingsCard;
+import dui.settings_shell : handleSettingsHotkeys, SettingsCategorySpec, SettingsChromeActions, SettingsShell, SettingsShellState;
 import dui.updates_diagnostics;
+import dui.window.icon_apply : applyWindowIconFromIco, updateStartMenuShortcutIcons;
 import ui.kit;
 import ui.context;
 import ui.icons;
@@ -20,6 +25,7 @@ import modules.control_plane.tasks_panel : TasksPanel;
 import modules.services.ai_config_dialog : showAIConfigDialog;
 import modules.services.context7_submit_dialog : showContext7SubmitDialog;
 
+import std.algorithm : max;
 import std.file : exists, getcwd, mkdirRecurse, readText, thisExePath, write;
 import std.json : JSONType, JSONValue, parseJSON;
 import std.path : buildPath;
@@ -71,6 +77,7 @@ struct VibratoSettings
     bool autoCheckUpdates = true;
     bool showWhatsNewAfterUpdate = true;
     string lastSeenChangelogVersion;
+    string selectedIconId = "original";
 }
 
 class VibratoApp
@@ -83,6 +90,8 @@ class VibratoApp
     string settingsPath;
     string repoPath;
     VibratoSettings settings;
+    SettingsShellState settingsShell;
+    RenderPolicy renderPolicy;
     AppEssentials essentials;
     ThemeSyncClient themeSync;
 
@@ -133,6 +142,8 @@ class VibratoApp
                     settings.showWhatsNewAfterUpdate = j["showWhatsNewAfterUpdate"].type == JSONType.true_;
                 if ("lastSeenChangelogVersion" in j && j["lastSeenChangelogVersion"].type == JSONType.string)
                     settings.lastSeenChangelogVersion = j["lastSeenChangelogVersion"].str;
+                if ("selectedIconId" in j && j["selectedIconId"].type == JSONType.string)
+                    settings.selectedIconId = j["selectedIconId"].str;
             }
         }
         catch (Exception) {}
@@ -160,6 +171,7 @@ class VibratoApp
                 "autoCheckUpdates": JSONValue(settings.autoCheckUpdates),
                 "showWhatsNewAfterUpdate": JSONValue(settings.showWhatsNewAfterUpdate),
                 "lastSeenChangelogVersion": JSONValue(settings.lastSeenChangelogVersion),
+                "selectedIconId": JSONValue(settings.selectedIconId),
             ]);
             write(settingsPath, j.toPrettyString());
         }
@@ -253,19 +265,65 @@ class VibratoApp
         return () @trusted { openUrlInBrowser(url); };
     }
 
+    private void applySelectedIcon(string iconId) @trusted
+    {
+        import std.path : dirName;
+        settings.selectedIconId = iconId == "upgraded" ? "upgraded" : "original";
+        saveSettings();
+        const rel = settings.selectedIconId == "upgraded"
+            ? buildPath("assets", "icons", "history", "vibrato-v0.4-upgraded.ico")
+            : buildPath("assets", "icons", "vibrato.ico");
+        string icoPath;
+        try
+        {
+            const exeDir = dirName(thisExePath());
+            foreach (cand; [
+                buildPath(exeDir, rel),
+                buildPath(getcwd(), rel),
+                buildPath(getcwd(), "app", rel),
+            ])
+            {
+                if (exists(cand))
+                {
+                    icoPath = cand;
+                    break;
+                }
+            }
+        }
+        catch (Exception) {}
+        version (Windows)
+        {
+            if (icoPath.length)
+            {
+                if (host !is null && host.hwnd !is null)
+                    applyWindowIconFromIco(host.hwnd, icoPath);
+                updateStartMenuShortcutIcons(["DevCentr Vibrato.lnk"], icoPath);
+            }
+        }
+        duiApp.requestRebuild();
+    }
+
     private Widget buildSettingsPage() @trusted
     {
-        const(char)[][] tabs = ["General", "Updates & Diagnostics", "What's new", "Icon History"];
+        static immutable SettingsCategorySpec[5] cats = [
+            SettingsCategorySpec("general", "General", "Workspace defaults and update checks.", null, "Filter general settings…"),
+            SettingsCategorySpec("appearance", "Appearance", "Themes, accents, and 2D/font rendering.", null, "Filter appearance settings…"),
+            SettingsCategorySpec("updates", "Updates & Diagnostics", "Version, updates, debug info, and logs.", null, "Filter updates…"),
+            SettingsCategorySpec("whatsNew", "What's new", "Release highlights for DevCentr Vibrato.", null, "Filter highlights…"),
+            SettingsCategorySpec("icons", "Icon History", "Switch live between restored original and v0.4.0 icons.", null, "Filter icons…"),
+        ];
+        static immutable string[5] catIds = ["general", "appearance", "updates", "whatsNew", "icons"];
+        if (settingsTab >= catIds.length)
+            settingsTab = 0;
+        settingsShell.activeCategoryId = catIds[settingsTab];
+        const float availW = max(320f, uiViewportWidth() - 216f - 236f - 64f);
+
         Widget body;
         if (settingsTab == 0)
         {
-            ThemeSelectorOptions sopts;
-            sopts.showFullPaletteByDefault = false;
-            sopts.maxWidth = 560f;
             body = Col(
-                ThemeSelectorCard(themeSync, sopts, () @trusted { duiApp.requestRebuild(); }),
                 Card(
-                    Label("Workspace Settings", LabelStyle.title3),
+                    SectionHeader("Workspace Settings"),
                     Muted("Vibrato stores settings in " ~ settingsPath ~ "."),
                     Toggle("Check for updates automatically", settings.autoCheckUpdates, (bool on) @trusted {
                         settings.autoCheckUpdates = on;
@@ -277,20 +335,30 @@ class VibratoApp
                         settings.showWhatsNewAfterUpdate = on;
                         saveSettings();
                         duiApp.requestRebuild();
-                    }),
-                    OpenInUniConfigRow(&appIconUniConfig, () @trusted {
-                        if (!openWithUniConfig(settingsPath))
-                            openUniConfigHome();
                     })
                 )
             ).spacing(12);
         }
         else if (settingsTab == 1)
         {
+            ThemeSelectorOptions sopts;
+            sopts.showFullPaletteByDefault = false;
+            sopts.maxWidth = availW;
+            body = Col(
+                ThemeSelectorCard(themeSync, sopts, () @trusted { duiApp.requestRebuild(); }),
+                RenderingSettingsCard(renderPolicy, (RenderPolicy next) @trusted {
+                    renderPolicy = next;
+                    duiApp.dew.renderPolicy = next;
+                    duiApp.requestRebuild();
+                }, null, "settings.rendering", availW)
+            ).spacing(12);
+        }
+        else if (settingsTab == 2)
+        {
             auto snap = essentials !is null ? essentials.snapshot() : UpdatesDiagnosticsSnapshot.init;
             body = Col(
                 Card(
-                    Label("Version & Updates", LabelStyle.title3),
+                    SectionHeader("Version & Updates"),
                     KeyValue("Version", "v" ~ (snap.currentVersion.length ? snap.currentVersion : vibratoVersion)),
                     KeyValue("Channel", snap.installChannel.length ? snap.installChannel : "dev"),
                     Muted(snap.statusMessage.length ? snap.statusMessage : "Ready."),
@@ -305,7 +373,7 @@ class VibratoApp
                     )
                 ),
                 Card(
-                    Label("Debug Information", LabelStyle.title3),
+                    SectionHeader("Debug Information"),
                     KeyValue("OS / Toolkit", "D + dui / dew / tgc"),
                     KeyValue("Config dir", dataRootPath),
                     Actions(
@@ -318,7 +386,7 @@ class VibratoApp
                     )
                 ),
                 Card(
-                    Label("Application Logs", LabelStyle.title3),
+                    SectionHeader("Application Logs"),
                     Muted(snap.logFilePath.length ? snap.logFilePath : buildPath(dataRootPath, "logs")),
                     Actions(
                         Act("Open log file", () @trusted {
@@ -331,7 +399,7 @@ class VibratoApp
                 )
             ).spacing(12);
         }
-        else if (settingsTab == 2)
+        else if (settingsTab == 3)
         {
             Widget[] relCards;
             foreach (ref rel; vibratoChangelogReleases)
@@ -400,30 +468,38 @@ class VibratoApp
                     IconPrim.cubicTo(32f, 42.1f, 37f, 0f, 42.2f, 11.2f),
                 ]),
             ]);
+            AppIconChoice[2] choices = [
+                AppIconChoice("original", "Original Wave", "Symmetric trough-centered sine wave.", "default", &iconVibratoOriginal, "assets/icons/vibrato.ico"),
+                AppIconChoice("upgraded", "v0.4.0 Wave", "Asymmetric expressive sine wave tile.", "history", &iconVibratoUpgraded, "assets/icons/history/vibrato-v0.4-upgraded.ico"),
+            ];
             body = Col(
                 Card(
-                    Label("Icon History", LabelStyle.title3),
-                    Muted("Archived previous icon assets live in app/assets/icons/history/ in case you want to compare or revert."),
-                    HStack(
-                        Card(
-                            VectorIcon(&iconVibratoOriginal, 84),
-                            Label("Current (original restored)", LabelStyle.headline),
-                            Muted("Symmetric 1.25-period trough-centered sine wave.")
-                        ).width(240),
-                        Card(
-                            VectorIcon(&iconVibratoUpgraded, 84),
-                            Label("Previous (v0.4.0 upgrade, archived)", LabelStyle.headline),
-                            Muted("Asymmetric expressive sine wave tile from the v0.4.0 upgrade.")
-                        ).width(240)
-                    ).spacing(12).alignItems(AlignItems.Start)
+                    SectionHeader("Icon History"),
+                    Muted("Pick which icon appears in the window titlebar, taskbar, and Start Menu shortcut. Originals live in app/assets/icons/history/."),
+                    IconBrandPicker(choices[], settings.selectedIconId, (string id) @trusted {
+                        applySelectedIcon(id);
+                    }, availW)
                 )
             ).spacing(12);
         }
-        return Col(
-            PageHeader("Settings", "DevCentr Vibrato v" ~ vibratoVersion),
-            Chips(tabs, settingsTab, (size_t i) @trusted { settingsTab = i; duiApp.requestRebuild(); }),
-            body
-        ).spacing(12);
+
+        SettingsChromeActions acts;
+        acts.onOpenUniConfig = () @trusted {
+            if (!openWithUniConfig(settingsPath))
+                openUniConfigHome();
+        };
+        acts.uniConfigIcon = &appIconUniConfig;
+        acts.onToggleLightDark = () @trusted { toggleTheme(); };
+        acts.isDark = isDark;
+        acts.title = "Settings";
+        acts.appBadge = "v" ~ vibratoVersion;
+
+        return SettingsShell(cats[], settingsShell, body, acts, (string cid) @safe {
+            foreach (i, id; catIds)
+                if (id == cid)
+                    settingsTab = i;
+            duiApp.requestRebuild();
+        }, null, 236f, true, true);
     }
 
     Widget build() @trusted
@@ -479,17 +555,18 @@ class VibratoApp
         auto topBar = hintSurface(
             HStack(
                 VectorIcon(&iconVibratoMark, 18),
-                Label("DevCentr Vibrato", LabelStyle.title3),
+                Label("DevCentr Vibrato", LabelStyle.title3).margin(0),
                 Spacer(),
-                Btn("AI Config", () @trusted { showAIConfigDialog(repoPath); }, ButtonVariant.plain),
-                Btn("Context7", () @trusted { showContext7SubmitDialog(repoPath); }, ButtonVariant.plain),
-                ThemeToggleButton(isDark, () @trusted { toggleTheme(); })
+                Btn("AI Config", () @trusted { showAIConfigDialog(repoPath); }, ButtonVariant.plain).margin(0),
+                Btn("Context7", () @trusted { showContext7SubmitDialog(repoPath); }, ButtonVariant.plain).margin(0)
             ).spacing(8).paddingXY(12, 8).height(44f).alignItems(AlignItems.Center).width(Length.percent(100)),
             SurfaceRole.toolbar);
 
-        auto mainArea = ScrollArea_("vibrato-main",
-            VStack(content).padding(16).width(Length.percent(100)).alignItems(AlignItems.Stretch), true)
-            .flexGrow(1).height(Length.percent(100)).clipContent(true).alignItems(AlignItems.Stretch);
+        Widget mainArea = page == Page.settings
+            ? VStack(content).flexGrow(1).height(Length.percent(100)).clipContent(true).alignItems(AlignItems.Stretch)
+            : ScrollArea_("vibrato-main",
+                VStack(content).padding(16).width(Length.percent(100)).alignItems(AlignItems.Stretch), true)
+                .flexGrow(1).height(Length.percent(100)).clipContent(true).alignItems(AlignItems.Stretch);
         auto body = HStack(sidebar, Separator(true), mainArea)
             .flexGrow(1).width(Length.percent(100)).clipContent(true).alignItems(AlignItems.Stretch);
 
@@ -522,8 +599,11 @@ private int runSelfTestOrShot(string screenshotPath) @trusted
         layoutTree(v.duiApp.dew.ui.store, v.duiApp.dew.root, 1200f, 800f);
         v.duiApp.frame(0);
         const svId = scrollAreaNodeId("vibrato-main");
-        assert(svId.valid, "Missing vibrato-main ScrollArea on page");
-        assert(v.duiApp.dew.ui.store[svId].h > 200f, "Main content area collapsed on page!");
+        if (p != Page.settings)
+        {
+            assert(svId.valid, "Missing vibrato-main ScrollArea on page");
+            assert(v.duiApp.dew.ui.store[svId].h > 200f, "Main content area collapsed on page!");
+        }
         bool sawUni = false;
         bool sawSettings = false;
         foreach (ref n; v.duiApp.dew.ui.store.nodes)
@@ -533,7 +613,7 @@ private int runSelfTestOrShot(string screenshotPath) @trusted
         }
         assert(!sawUni, "UniConfig must NOT appear in Vibrato main sidebar");
         assert(sawSettings, "Settings must be pinned in Vibrato bottom-left sidebar");
-        writeln("ok vibrato page ", p, " mainH=", v.duiApp.dew.ui.store[svId].h);
+        writeln("ok vibrato page ", p, " mainH=", svId.valid ? v.duiApp.dew.ui.store[svId].h : 0f);
     }
 
     // Verify clicking each sidebar nav row selects its OWN page (not Settings!)
@@ -581,6 +661,20 @@ private int runSelfTestOrShot(string screenshotPath) @trusted
             if (backend.captureRgba(rgba, pw, ph))
                 write(screenshotPath, encodeRgbaToPng(rgba, pw, ph));
             writeln("shot: ", screenshotPath);
+
+            // Also capture Settings -> Icon History alongside the main screenshot.
+            import std.path : dirName, baseName, stripExtension, buildPath;
+            const iconShotPath = buildPath(dirName(screenshotPath), stripExtension(baseName(screenshotPath)) ~ "_icons.png");
+            v.page = Page.settings;
+            v.settingsTab = 4;
+            v.duiApp.rebuild();
+            fixIntrinsicSizes(v.duiApp.dew.ui.store, v.duiApp.dew.root);
+            layoutTree(v.duiApp.dew.ui.store, v.duiApp.dew.root, 1200f, 800f);
+            backend.clearColor = v.duiApp.theme.current.colors.windowBackground;
+            v.duiApp.frame(0);
+            if (backend.captureRgba(rgba, pw, ph))
+                write(iconShotPath, encodeRgbaToPng(rgba, pw, ph));
+            writeln("shot: ", iconShotPath);
         }
     }
     return 0;
@@ -611,6 +705,18 @@ int main(string[] args)
         auto v = new VibratoApp();
         v.duiApp.init((ref UiBuilder ui) @trusted => v.build());
         v.host = new Win32Host(&v.duiApp);
+        v.host.onKeyPre = (KeyEvent ev) @trusted {
+            if (v.page == Page.settings)
+                return handleSettingsHotkeys(ev, v.settingsShell, (string fk) @safe {
+                    foreach (i, ref n; v.duiApp.dew.ui.store.nodes)
+                        if (n.focusKey == fk)
+                        {
+                            v.duiApp.dew.focus(NodeId(cast(uint) i), true);
+                            return;
+                        }
+                });
+            return false;
+        };
         v.host.onCustomMessage = (uint msg) @trusted {
             return v.themeSync !is null && v.themeSync.handleWin32Message(msg);
         };
