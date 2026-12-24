@@ -1,6 +1,8 @@
 module app;
 
 import app_essentials;
+import devcentr.ui : AppThemeOverride, DevCentrSidebarFooter, OpenInUniConfigRow,
+    signalAppReadyFromArgs, ThemeSelectorCard, ThemeSelectorOptions, ThemeSyncClient, ThemeSyncMode;
 import dui;
 import dui.icons_lucide;
 import dui.updates_diagnostics;
@@ -40,7 +42,7 @@ enum Page : size_t
 }
 
 immutable string[] pageLabels = [
-    "Rules", "Chat Search", "Task list", "Extensions", "Settings",
+    "Rules", "Chat Search", "Task list", "Extensions",
 ];
 
 /// Full-color UniConfig Config Panel app mark (dark slate tile + off-white cards + teal slider key).
@@ -82,6 +84,7 @@ class VibratoApp
     string repoPath;
     VibratoSettings settings;
     AppEssentials essentials;
+    ThemeSyncClient themeSync;
 
     RulesEditorPanel rulesPanel;
     ChatSearchPanel chatPanel;
@@ -100,6 +103,7 @@ class VibratoApp
         repoPath = getcwd();
         loadSettings();
         initEssentials();
+        initThemeSync();
 
         auto catalogPath = buildPath(dataRootPath, "extensions", "catalog.json");
         rulesPanel = new RulesEditorPanel(catalogPath, repoPath);
@@ -188,8 +192,36 @@ class VibratoApp
         essentials.onStateChanged = () @trusted { duiApp.requestRebuild(); };
     }
 
+    private void initThemeSync() @trusted
+    {
+        if (themeSync !is null)
+            return;
+        themeSync = new ThemeSyncClient("vibrato", AppThemeOverride.init,
+            (ThemeTokens nextTokens, bool dark, long) @trusted {
+                isDark = dark;
+                duiApp.theme.setTokens(nextTokens, 0f);
+                version (Windows)
+                {
+                    if (host !is null)
+                    {
+                        host.themeChanged(dark);
+                        host.syncWindowBackground(nextTokens.colors.windowBackground);
+                        host.invalidate();
+                    }
+                }
+                duiApp.requestRebuild();
+            });
+        auto initToks = themeSync.resolveCurrentTokens(isDark);
+        duiApp.theme.setTokens(initToks, 0f);
+    }
+
     void toggleTheme() @trusted
     {
+        if (themeSync !is null)
+        {
+            themeSync.toggleGlobalLightDark();
+            return;
+        }
         isDark = !isDark;
         duiApp.theme.reset(isDark ? ThemeMode.dark : ThemeMode.light);
         version (Windows)
@@ -200,13 +232,38 @@ class VibratoApp
         duiApp.requestRebuild();
     }
 
+    private ClickHandler makeNavClick(size_t idx) @trusted
+    {
+        return () @trusted {
+            page = idx;
+            duiApp.requestRebuild();
+        };
+    }
+
+    private ClickHandler makeChangelogSettingClick(string target) @trusted
+    {
+        return () @trusted {
+            settingsTab = target == "updates" ? 1 : 0;
+            duiApp.requestRebuild();
+        };
+    }
+
+    private ClickHandler makeOpenUrlClick(string url) @trusted
+    {
+        return () @trusted { openUrlInBrowser(url); };
+    }
+
     private Widget buildSettingsPage() @trusted
     {
         const(char)[][] tabs = ["General", "Updates & Diagnostics", "What's new", "Icon History"];
         Widget body;
         if (settingsTab == 0)
         {
+            ThemeSelectorOptions sopts;
+            sopts.showFullPaletteByDefault = false;
+            sopts.maxWidth = 560f;
             body = Col(
+                ThemeSelectorCard(themeSync, sopts, () @trusted { duiApp.requestRebuild(); }),
                 Card(
                     Label("Workspace Settings", LabelStyle.title3),
                     Muted("Vibrato stores settings in " ~ settingsPath ~ "."),
@@ -221,12 +278,10 @@ class VibratoApp
                         saveSettings();
                         duiApp.requestRebuild();
                     }),
-                    Row(
-                        IconLabelButton(&appIconUniConfig, "Open in UniConfig…", () @trusted {
-                            if (!openWithUniConfig(settingsPath))
-                                openUniConfigHome();
-                        }, ButtonVariant.bordered)
-                    )
+                    OpenInUniConfigRow(&appIconUniConfig, () @trusted {
+                        if (!openWithUniConfig(settingsPath))
+                            openUniConfigHome();
+                    })
                 )
             ).spacing(12);
         }
@@ -302,11 +357,8 @@ class VibratoApp
                     ];
                     if (item.settingTarget.length)
                     {
-                        const target = item.settingTarget;
-                        itemRight ~= Btn(item.actionLabel.length ? item.actionLabel : "Open this setting", () @trusted {
-                            settingsTab = target == "updates" ? 1 : 0;
-                            duiApp.requestRebuild();
-                        }, ButtonVariant.bordered);
+                        itemRight ~= Btn(item.actionLabel.length ? item.actionLabel : "Open this setting",
+                            makeChangelogSettingClick(item.settingTarget), ButtonVariant.bordered);
                     }
                     relCards ~= Card(
                         HStack(
@@ -316,10 +368,9 @@ class VibratoApp
                         ).spacing(12).alignItems(AlignItems.Start).width(Length.percent(100))
                     );
                 }
-                const notesUrl = rel.fullNotesUrl;
                 relCards ~= Row(
                     IconLabelButton(lucideExternalLink(), "Read the full release notes on " ~ rel.fullNotesHost,
-                        () @trusted { openUrlInBrowser(notesUrl); }, ButtonVariant.plain)
+                        makeOpenUrlClick(rel.fullNotesUrl), ButtonVariant.plain)
                 );
             }
             body = Col(relCards).spacing(10);
@@ -378,44 +429,31 @@ class VibratoApp
     Widget build() @trusted
     {
         beginKitBuild(duiApp.theme.current, uiViewportWidth() - 260f);
-        static immutable const(IconGlyph)*[5] navIcons = [
+        static immutable const(IconGlyph)*[4] navIcons = [
             &iconRules,
             &iconAnalysis,
             &iconTasks,
             &iconExtensions,
-            &iconSettingsCog,
+        ];
+        static immutable string[4] navKeys = [
+            "nav:rules",
+            "nav:chat",
+            "nav:tasks",
+            "nav:extensions",
         ];
         Widget[] navItems;
         foreach (i, lbl; pageLabels)
         {
-            const idx = i;
-            auto row = HStack(
-                VectorIcon(navIcons[i], 16),
-                Label(lbl, page == idx ? LabelStyle.headline : LabelStyle.secondary).flexGrow(1)
-            ).spacing(8).paddingXY(8, 6).alignItems(AlignItems.Center)
-                .width(Length.percent(100)).focusable()
-                .onClick(() @trusted { page = idx; duiApp.requestRebuild(); });
-            navItems ~= hintSurface(row, page == idx ? SurfaceRole.listRowSelected : SurfaceRole.listRow, false, 6);
+            navItems ~= NavRow(navIcons[i], lbl, page == i, makeNavClick(i), navKeys[i]);
         }
-        auto sidebarFooter = VStack(
-            Separator(),
-            hintSurface(
-                HStack(
-                    VectorIcon(&appIconUniConfig, 16),
-                    Label("UniConfig", LabelStyle.secondary).flexGrow(1),
-                    VectorIcon(lucideExternalLink(), 13)
-                ).spacing(8).paddingXY(8, 6).alignItems(AlignItems.Center)
-                    .width(Length.percent(100)).focusable()
-                    .onClick(() @trusted { openUniConfigHome(); }),
-                SurfaceRole.listRow, false, 6
-            )
-        ).spacing(4).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+        auto sidebarFooter = DevCentrSidebarFooter(
+            makeNavClick(Page.settings), page == Page.settings, "nav:settings");
 
         auto sidebar = hintSurface(
             VStack(
-                VStack(navItems).spacing(4).flexGrow(1).alignItems(AlignItems.Stretch),
+                VStack(navItems).spacing(3).paddingXY(10, 4).flexGrow(1).width(Length.percent(100)).alignItems(AlignItems.Stretch),
                 sidebarFooter
-            ).spacing(6).padding(10).width(210f).height(Length.percent(100)).alignItems(AlignItems.Stretch),
+            ).spacing(6).paddingXY(0, 8).width(216f).height(Length.percent(100)).clipContent(true).alignItems(AlignItems.Stretch),
             SurfaceRole.sidebar);
 
         Widget content;
@@ -445,43 +483,147 @@ class VibratoApp
                 Spacer(),
                 Btn("AI Config", () @trusted { showAIConfigDialog(repoPath); }, ButtonVariant.plain),
                 Btn("Context7", () @trusted { showContext7SubmitDialog(repoPath); }, ButtonVariant.plain),
-                ThemeToggleButton(isDark, () @trusted { toggleTheme(); }),
-                VectorIconButton(lucideSettings(), () @trusted { page = Page.settings; duiApp.requestRebuild(); },
-                    ButtonVariant.plain, false, 30, 16)
+                ThemeToggleButton(isDark, () @trusted { toggleTheme(); })
             ).spacing(8).paddingXY(12, 8).height(44f).alignItems(AlignItems.Center).width(Length.percent(100)),
             SurfaceRole.toolbar);
 
-        auto mainArea = ScrollBox("vibrato-main", 0, VStack(content).padding(16).alignItems(AlignItems.Stretch))
-            .flexGrow(1).alignItems(AlignItems.Stretch);
-        auto body = HStack(sidebar, Separator(false), mainArea)
-            .flexGrow(1).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+        auto mainArea = ScrollArea_("vibrato-main",
+            VStack(content).padding(16).width(Length.percent(100)).alignItems(AlignItems.Stretch), true)
+            .flexGrow(1).height(Length.percent(100)).clipContent(true).alignItems(AlignItems.Stretch);
+        auto body = HStack(sidebar, Separator(true), mainArea)
+            .flexGrow(1).width(Length.percent(100)).clipContent(true).alignItems(AlignItems.Stretch);
 
         return VStack(topBar, Separator(), body)
             .width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
     }
 }
 
+private int runSelfTestOrShot(string screenshotPath) @trusted
+{
+    import dew.layout : layoutTree;
+    import ui.host.headless : HeadlessHost;
+    import std.stdio : writeln;
+
+    auto hh = new HeadlessHost();
+    hh.width = 1200;
+    hh.height = 800;
+    setUiHost(hh);
+    setTextMeasure(&defaultTextMeasure);
+
+    auto v = new VibratoApp();
+    v.duiApp.init((ref UiBuilder ui) @trusted => v.build());
+    v.duiApp.dew.resize(1200f, 800f);
+
+    foreach (p; 0 .. 5)
+    {
+        v.page = p;
+        v.duiApp.rebuild();
+        fixIntrinsicSizes(v.duiApp.dew.ui.store, v.duiApp.dew.root);
+        layoutTree(v.duiApp.dew.ui.store, v.duiApp.dew.root, 1200f, 800f);
+        v.duiApp.frame(0);
+        const svId = scrollAreaNodeId("vibrato-main");
+        assert(svId.valid, "Missing vibrato-main ScrollArea on page");
+        assert(v.duiApp.dew.ui.store[svId].h > 200f, "Main content area collapsed on page!");
+        bool sawUni = false;
+        bool sawSettings = false;
+        foreach (ref n; v.duiApp.dew.ui.store.nodes)
+        {
+            if (n.focusKey == "nav:uniconfig") sawUni = true;
+            if (n.focusKey == "nav:settings") sawSettings = true;
+        }
+        assert(!sawUni, "UniConfig must NOT appear in Vibrato main sidebar");
+        assert(sawSettings, "Settings must be pinned in Vibrato bottom-left sidebar");
+        writeln("ok vibrato page ", p, " mainH=", v.duiApp.dew.ui.store[svId].h);
+    }
+
+    // Verify clicking each sidebar nav row selects its OWN page (not Settings!)
+    v.page = Page.settings;
+    v.duiApp.rebuild();
+    fixIntrinsicSizes(v.duiApp.dew.ui.store, v.duiApp.dew.root);
+    layoutTree(v.duiApp.dew.ui.store, v.duiApp.dew.root, 1200f, 800f);
+    string[4] expectKeys = ["nav:rules", "nav:chat", "nav:tasks", "nav:extensions"];
+    foreach (idx, key; expectKeys)
+    {
+        float tx = 0, ty = 0;
+        bool found = false;
+        foreach (ref n; v.duiApp.dew.ui.store.nodes)
+        {
+            if (n.focusKey == key)
+            {
+                tx = n.x + n.w * 0.5f;
+                ty = n.y + n.h * 0.5f;
+                found = true;
+                break;
+            }
+        }
+        assert(found, "Missing sidebar key " ~ key);
+        v.duiApp.tap(tx, ty);
+        assert(v.page == idx, "Clicking " ~ key ~ " selected wrong page!");
+    }
+    writeln("ok vibrato sidebar navigation verified");
+
+    version (Windows)
+    {
+        if (screenshotPath.length)
+        {
+            import dew.screenshot : encodeRgbaToPng;
+            import std.file : write;
+            v.page = Page.rules;
+            auto backend = new GdiBackend();
+            v.duiApp.dew.backend = backend;
+            v.duiApp.rebuild();
+            fixIntrinsicSizes(v.duiApp.dew.ui.store, v.duiApp.dew.root);
+            layoutTree(v.duiApp.dew.ui.store, v.duiApp.dew.root, 1200f, 800f);
+            backend.clearColor = v.duiApp.theme.current.colors.windowBackground;
+            v.duiApp.frame(0);
+            ubyte[] rgba;
+            uint pw, ph;
+            if (backend.captureRgba(rgba, pw, ph))
+                write(screenshotPath, encodeRgbaToPng(rgba, pw, ph));
+            writeln("shot: ", screenshotPath);
+        }
+    }
+    return 0;
+}
+
 int main(string[] args)
 {
-    foreach (a; args[1 .. $])
+    string shotPath;
+    bool selfTestMode = false;
+    for (size_t i = 1; i < args.length; i++)
     {
+        const a = args[i];
         if (a == "--version" || a == "-V")
         {
             import std.stdio : writeln;
             writeln("DevCentr Vibrato ", vibratoVersion);
             return 0;
         }
+        else if (a == "--self-test")
+            selfTestMode = true;
+        else if (a == "--screenshot" && i + 1 < args.length)
+            shotPath = args[++i];
     }
+    if (selfTestMode || shotPath.length)
+        return runSelfTestOrShot(shotPath);
     version (Windows)
     {
         auto v = new VibratoApp();
         v.duiApp.init((ref UiBuilder ui) @trusted => v.build());
-        v.duiApp.theme.reset(ThemeMode.dark);
         v.host = new Win32Host(&v.duiApp);
+        v.host.onCustomMessage = (uint msg) @trusted {
+            return v.themeSync !is null && v.themeSync.handleWin32Message(msg);
+        };
+        v.host.onSystemTheme = (bool dark) @trusted {
+            if (v.themeSync !is null && v.themeSync.store.global.mode == ThemeSyncMode.system)
+                v.themeSync.handleWin32Message(0x001A);
+        };
         if (!v.host.create("DevCentr Vibrato", 1200, 800, WindowChromeMode.native_))
             return 1;
         v.host.themeChanged(v.isDark);
+        v.host.syncWindowBackground(v.duiApp.theme.current.colors.windowBackground);
         v.host.show();
+        signalAppReadyFromArgs(args);
         return v.host.run();
     }
     else

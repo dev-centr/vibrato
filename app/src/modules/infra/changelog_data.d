@@ -21,6 +21,26 @@ struct ChangelogRelease
 
 static immutable ChangelogRelease[] vibratoChangelogReleases = [
     ChangelogRelease(
+        "0.4.1",
+        "Fixed sidebar navigation capture bug, blank main content viewport, bottom-left Settings placement, removed duplicate top-right Settings & sidebar UniConfig links, and wired frame-synced DevCentr theming.",
+        "GitHub",
+        "https://github.com/dev-centr/vibrato/releases/tag/v0.4.1",
+        [
+            ChangelogHighlight(
+                "layers",
+                "Working sidebar navigation & visible workspace",
+                "Fixed the foreach closure bug that forced every sidebar click to open Settings, replaced the 0px ScrollBox with a full-height ScrollArea_, and switched to zero-jitter DUI 0.4.0 NavRow."
+            ),
+            ChangelogHighlight(
+                "settings",
+                "Frame-synced theme & bottom-left Settings",
+                "Settings now lives solely at bottom-left with Open in UniConfig… inside Settings, paired with the shared icon+label ThemeSelector synchronized on the exact same VBlank frame as DevCentr Home.",
+                "general",
+                "Open this setting"
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.4.0",
         "Vibrato now runs as its own focused AI and vibe-coding workspace, split cleanly from DevCentr Home.",
         "GitHub",

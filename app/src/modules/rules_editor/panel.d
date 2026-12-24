@@ -197,9 +197,13 @@ class RulesEditorPanel
         });
         auto sideCard = Card(side);
         if (wide)
-            return HStack(VStack(editor).flexGrow(1).alignItems(AlignItems.Stretch),
-                VStack(sideCard).width(320).alignItems(AlignItems.Stretch))
-                .spacing(16).alignItems(AlignItems.Start).width(Length.percent(100));
+        {
+            const float edW = contentWidth() - 316f;
+            return HStack(
+                VStack(editor).width(edW > 220f ? edW : 220f).clipContent(true).alignItems(AlignItems.Stretch),
+                VStack(sideCard).width(300f).alignItems(AlignItems.Stretch)
+            ).spacing(16).alignItems(AlignItems.Start).width(Length.percent(100));
+        }
         return Col(editor, sideCard);
     }
 
@@ -269,9 +273,13 @@ class RulesEditorPanel
             side ~= Muted(_layerStatus, wide ? 280 : contentWidth() - 40);
         auto sideCard = Card(side);
         if (wide)
-            return HStack(VStack(editor).flexGrow(1).alignItems(AlignItems.Stretch),
-                VStack(sideCard).width(320).alignItems(AlignItems.Stretch))
-                .spacing(16).alignItems(AlignItems.Start).width(Length.percent(100));
+        {
+            const float edW = contentWidth() - 316f;
+            return HStack(
+                VStack(editor).width(edW > 220f ? edW : 220f).clipContent(true).alignItems(AlignItems.Stretch),
+                VStack(sideCard).width(300f).alignItems(AlignItems.Stretch)
+            ).spacing(16).alignItems(AlignItems.Start).width(Length.percent(100));
+        }
         return Col(editor, sideCard);
     }
 
