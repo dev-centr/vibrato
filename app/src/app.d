@@ -184,7 +184,7 @@ class VibratoApp
         try exePath = thisExePath(); catch (Exception) {}
         BuildInfo bi;
         bi.appId = "vibrato";
-        bi.appName = "DevCentr Vibrato";
+        bi.appName = "Vibrato";
         bi.appVersion = vibratoVersion;
         bi.toolkit = "D + dui / dew / tgc";
         bi.repoSlug = "dev-centr/vibrato";
@@ -297,7 +297,7 @@ class VibratoApp
             {
                 if (host !is null && host.hwnd !is null)
                     applyWindowIconFromIco(host.hwnd, icoPath);
-                updateStartMenuShortcutIcons(["DevCentr Vibrato.lnk"], icoPath);
+                updateStartMenuShortcutIcons(["Vibrato.lnk"], icoPath);
             }
         }
         duiApp.requestRebuild();
@@ -309,7 +309,7 @@ class VibratoApp
             SettingsCategorySpec("general", "General", "Workspace defaults and update checks.", null, "Filter general settings…"),
             SettingsCategorySpec("appearance", "Appearance", "Themes, accents, and 2D/font rendering.", null, "Filter appearance settings…"),
             SettingsCategorySpec("updates", "Updates & Diagnostics", "Version, updates, debug info, and logs.", null, "Filter updates…"),
-            SettingsCategorySpec("whatsNew", "What's new", "Release highlights for DevCentr Vibrato.", null, "Filter highlights…"),
+            SettingsCategorySpec("whatsNew", "What's new", "Release highlights for Vibrato.", null, "Filter highlights…"),
             SettingsCategorySpec("icons", "Icon History", "Switch live between restored original and v0.4.0 icons.", null, "Filter icons…"),
         ];
         static immutable string[5] catIds = ["general", "appearance", "updates", "whatsNew", "icons"];
@@ -408,7 +408,7 @@ class VibratoApp
                     VStack(
                         HStack(
                             VectorIcon(lucideSparkles(), 16),
-                            Label("DevCentr Vibrato " ~ rel.version_, LabelStyle.caption)
+                            Label("Vibrato " ~ rel.version_, LabelStyle.caption)
                         ).spacing(6).alignItems(AlignItems.Center),
                         Label("What's new in " ~ rel.version_, LabelStyle.title2),
                         Muted(rel.summary)
@@ -555,7 +555,7 @@ class VibratoApp
         auto topBar = hintSurface(
             HStack(
                 VectorIcon(&iconVibratoMark, 18),
-                Label("DevCentr Vibrato", LabelStyle.title3).margin(0),
+                Label("Vibrato", LabelStyle.title3).margin(0),
                 Spacer(),
                 Btn("AI Config", () @trusted { showAIConfigDialog(repoPath); }, ButtonVariant.plain).margin(0),
                 Btn("Context7", () @trusted { showContext7SubmitDialog(repoPath); }, ButtonVariant.plain).margin(0)
@@ -690,7 +690,7 @@ int main(string[] args)
         if (a == "--version" || a == "-V")
         {
             import std.stdio : writeln;
-            writeln("DevCentr Vibrato ", vibratoVersion);
+            writeln("Vibrato ", vibratoVersion);
             return 0;
         }
         else if (a == "--self-test")
@@ -724,7 +724,7 @@ int main(string[] args)
             if (v.themeSync !is null && v.themeSync.store.global.mode == ThemeSyncMode.system)
                 v.themeSync.handleWin32Message(0x001A);
         };
-        if (!v.host.create("DevCentr Vibrato", 1200, 800, WindowChromeMode.native_))
+        if (!v.host.create("Vibrato", 1200, 800, WindowChromeMode.native_))
             return 1;
         v.host.themeChanged(v.isDark);
         v.host.syncWindowBackground(v.duiApp.theme.current.colors.windowBackground);

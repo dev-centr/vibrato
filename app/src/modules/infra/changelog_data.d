@@ -1,4 +1,4 @@
-/// Structured in-app changelog highlights for DevCentr Vibrato ("What's new").
+/// Structured in-app changelog highlights for Vibrato ("What's new").
 module modules.infra.changelog_data;
 
 struct ChangelogHighlight

@@ -1,14 +1,14 @@
 ---
 name: vibrato
 description: >-
-  Use when inspecting or driving DevCentr Vibrato from an agent: querying repos,
+  Use when inspecting or driving Vibrato from an agent: querying repos,
   detected developer tools, helpersd status/verification, managing the DevCentr
   Tasks list (`tasks.kdl` / dropin), or opening a repository in Vibrato GUI.
 ---
 
-# DevCentr Vibrato CLI
+# Vibrato CLI
 
-Drive DevCentr Vibrato via its CLI (`vibrato` / `Vibrato.exe`) and sibling helpers (`helpersd`, `dropin` — no MCP server needed).
+Drive Vibrato via its CLI (`vibrato` / `Vibrato.exe`) and sibling helpers (`helpersd`, `dropin` — no MCP server needed).
 
 ## Commands
 

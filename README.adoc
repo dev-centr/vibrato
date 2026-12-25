@@ -1,4 +1,4 @@
-= DevCentr Vibrato
+= Vibrato
 
 Standalone AI / vibe-coding workspace extracted from the DevCentr suite with full git history preserved via `git filter-repo`.
 

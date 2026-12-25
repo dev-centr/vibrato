@@ -1,4 +1,4 @@
-/// Embedded Chat Search page inside DevCentr Vibrato communicating with Chat Atlas over Named Pipe.
+/// Embedded Chat Search page inside Vibrato communicating with Chat Atlas over Named Pipe.
 module modules.chat_search.panel;
 
 import std.algorithm : max;

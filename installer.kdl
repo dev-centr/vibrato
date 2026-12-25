@@ -1,5 +1,5 @@
 installer {
-    name "DevCentr Vibrato"
+    name "Vibrato"
     version "0.4.1"
     id "org.devcentr.Vibrato"
     publisher "DevCentr"
@@ -19,8 +19,9 @@ installer {
     extras {
         installDir "$LOCALAPPDATA\\Programs\\Vibrato"
         outFile "Vibrato-0.4.1-windows-x64-setup.exe"
-        startMenuName "DevCentr Vibrato"
+        startMenuName "Vibrato"
         startMenuComment "AI and vibe-coding workspace"
+        legacyStartMenuNames "DevCentr Vibrato"
         productCode "{4B9A2F1C-8D31-4E7B-9C12-55A8E03C2190}"
         requestExecutionLevel "user"
         upgradeCode "{C36E7A20-6114-4F0D-A8F1-7B2C9401D388}"

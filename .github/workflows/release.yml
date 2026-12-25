@@ -63,7 +63,7 @@ jobs:
       - uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/')
         with:
-          name: DevCentr Vibrato ${{ github.ref_name }}
+          name: Vibrato ${{ github.ref_name }}
           files: out/upload/*
           generate_release_notes: true
         env:

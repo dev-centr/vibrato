@@ -1,6 +1,6 @@
 {
     "name": "vibrato",
-    "description": "DevCentr Vibrato — AI / vibe-coding workspace",
+    "description": "Vibrato — AI / vibe-coding workspace",
     "targetType": "executable",
     "targetName": "Vibrato",
     "sourcePaths": [
