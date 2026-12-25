@@ -211,7 +211,8 @@ class VibratoApp
         themeSync = new ThemeSyncClient("vibrato", AppThemeOverride.init,
             (ThemeTokens nextTokens, bool dark, long) @trusted {
                 isDark = dark;
-                duiApp.theme.setTokens(nextTokens, 0f);
+                duiApp.theme.setTokens(nextTokens, dark ? ThemeMode.dark : ThemeMode.light, 0f);
+                duiApp.dew.windowBackground = nextTokens.colors.windowBackground;
                 version (Windows)
                 {
                     if (host !is null)
@@ -224,7 +225,8 @@ class VibratoApp
                 duiApp.requestRebuild();
             });
         auto initToks = themeSync.resolveCurrentTokens(isDark);
-        duiApp.theme.setTokens(initToks, 0f);
+        duiApp.theme.setTokens(initToks, isDark ? ThemeMode.dark : ThemeMode.light, 0f);
+        duiApp.dew.windowBackground = initToks.colors.windowBackground;
     }
 
     void toggleTheme() @trusted
