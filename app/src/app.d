@@ -10,6 +10,8 @@ import dui.layout.stack : SectionHeader;
 import dui.render_settings : RenderingSettingsCard;
 import dui.settings_shell : handleSettingsHotkeys, SettingsCategorySpec, SettingsChromeActions, SettingsShell, SettingsShellState;
 import dui.updates_diagnostics;
+import dui.whats_new : toWhatsNewReleases, WhatsNewActions, WhatsNewCards;
+import dui.window.whats_new_window : showWhatsNewWindow;
 import dui.window.icon_apply : applyWindowIconFromIco, updateStartMenuShortcutIcons;
 import ui.kit;
 import ui.context;
@@ -84,8 +86,9 @@ class VibratoApp
 {
     DuiApp duiApp;
     size_t page = Page.rules;
-    size_t settingsTab = 0; // 0=General, 1=Updates & Diagnostics, 2=What's new, 3=Icon History
+    size_t settingsTab = 0; // 0=General, 1=Appearance, 2=Updates, 3=What's new, 4=Icon History
     bool isDark = true;
+    bool pendingWhatsNew;
     string dataRootPath;
     string settingsPath;
     string repoPath;
@@ -156,8 +159,7 @@ class VibratoApp
         else if (settings.lastSeenChangelogVersion != vibratoVersion && settings.showWhatsNewAfterUpdate)
         {
             // Upgrade detected: show What's new once and persist version.
-            page = Page.settings;
-            settingsTab = 2;
+            pendingWhatsNew = true;
             settings.lastSeenChangelogVersion = vibratoVersion;
             saveSettings();
         }
@@ -265,6 +267,23 @@ class VibratoApp
     private ClickHandler makeOpenUrlClick(string url) @trusted
     {
         return () @trusted { openUrlInBrowser(url); };
+    }
+
+    private void openNotesUrl(string url) @trusted { openUrlInBrowser(url); }
+
+    void presentWhatsNewWindow() @trusted
+    {
+        pendingWhatsNew = false;
+        WhatsNewActions acts;
+        acts.onOpenUrl = (string url) @safe { openNotesUrl(url); };
+        acts.onOpenSetting = (string target) @safe {
+            page = Page.settings;
+            settingsTab = target == "updates" ? 2 : 0;
+            duiApp.requestRebuild();
+        };
+        version (Windows)
+            showWhatsNewWindow(host !is null ? cast(void*) host.hwnd : null, "Vibrato", vibratoVersion,
+                toWhatsNewReleases(vibratoChangelogReleases), acts, isDark);
     }
 
     private void applySelectedIcon(string iconId) @trusted
@@ -403,47 +422,16 @@ class VibratoApp
         }
         else if (settingsTab == 3)
         {
-            Widget[] relCards;
-            foreach (ref rel; vibratoChangelogReleases)
-            {
-                relCards ~= hintSurface(
-                    VStack(
-                        HStack(
-                            VectorIcon(lucideSparkles(), 16),
-                            Label("Vibrato " ~ rel.version_, LabelStyle.caption)
-                        ).spacing(6).alignItems(AlignItems.Center),
-                        Label("What's new in " ~ rel.version_, LabelStyle.title2),
-                        Muted(rel.summary)
-                    ).spacing(6).padding(16).width(Length.percent(100)).alignItems(AlignItems.Start),
-                    SurfaceRole.alertInfo, true, 10
-                );
-                foreach (ref item; rel.items)
-                {
-                    const(IconGlyph)* ic = item.icon == "settings" ? lucideSettings()
-                        : item.icon == "layers" ? lucideLayers() : lucideSparkles();
-                    Widget[] itemRight = [
-                        Label(item.title, LabelStyle.headline),
-                        Muted(item.body),
-                    ];
-                    if (item.settingTarget.length)
-                    {
-                        itemRight ~= Btn(item.actionLabel.length ? item.actionLabel : "Open this setting",
-                            makeChangelogSettingClick(item.settingTarget), ButtonVariant.bordered);
-                    }
-                    relCards ~= Card(
-                        HStack(
-                            hintSurface(VStack(VectorIcon(ic, 20)).padding(8).alignItems(AlignItems.Center),
-                                SurfaceRole.muted, false, 8),
-                            VStack(itemRight).spacing(4).flexGrow(1).alignItems(AlignItems.Start)
-                        ).spacing(12).alignItems(AlignItems.Start).width(Length.percent(100))
-                    );
-                }
-                relCards ~= Row(
-                    IconLabelButton(lucideExternalLink(), "Read the full release notes on " ~ rel.fullNotesHost,
-                        makeOpenUrlClick(rel.fullNotesUrl), ButtonVariant.plain)
-                );
-            }
-            body = Col(relCards).spacing(10);
+            WhatsNewActions acts;
+            acts.onOpenUrl = (string url) @safe { openNotesUrl(url); };
+            acts.onOpenSetting = (string target) @safe {
+                settingsTab = target == "updates" ? 2 : 0;
+                duiApp.requestRebuild();
+            };
+            body = Col(
+                Btn("Open What's new window", () @trusted { presentWhatsNewWindow(); }, ButtonVariant.bordered),
+                WhatsNewCards("Vibrato", toWhatsNewReleases(vibratoChangelogReleases), acts)
+            ).spacing(12);
         }
         else
         {
@@ -731,6 +719,8 @@ int main(string[] args)
         v.host.themeChanged(v.isDark);
         v.host.syncWindowBackground(v.duiApp.theme.current.colors.windowBackground);
         v.host.show();
+        if (v.pendingWhatsNew)
+            v.presentWhatsNewWindow();
         signalAppReadyFromArgs(args);
         return v.host.run();
     }
