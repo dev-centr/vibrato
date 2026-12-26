@@ -26,13 +26,6 @@ string findAgentRulesManagerExe() nothrow
                 candidates ~= buildPath(codeRoot, "github.com", "dev-centr", "rules-manager", "desktop",
                     "src-tauri", "target", "release", "agent-rules-manager-desktop.exe");
             }
-            else if (auto codeEnv = environment.get("code"))
-            {
-                candidates ~= buildPath(codeEnv, "github.com", "dev-centr", "agent-rules-manager", "desktop",
-                    "src-tauri", "target", "release", "agent-rules-manager-desktop.exe");
-                candidates ~= buildPath(codeEnv, "github.com", "dev-centr", "rules-manager", "desktop",
-                    "src-tauri", "target", "release", "agent-rules-manager-desktop.exe");
-            }
 
             foreach (c; candidates)
             {
