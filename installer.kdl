@@ -1,6 +1,6 @@
 installer {
     name "Vibrato"
-    version "0.4.1"
+    version "0.5.0"
     id "org.devcentr.Vibrato"
     publisher "DevCentr"
     description "AI and vibe-coding workspace (Rules, Chat Search, AI Config, Agent Tasks)"
@@ -18,7 +18,7 @@ installer {
     }
     extras {
         installDir "$LOCALAPPDATA\\Programs\\Vibrato"
-        outFile "Vibrato-0.4.1-windows-x64-setup.exe"
+        outFile "Vibrato-0.5.0-windows-x64-setup.exe"
         startMenuName "Vibrato"
         startMenuComment "AI and vibe-coding workspace"
         legacyStartMenuNames "DevCentr Vibrato"

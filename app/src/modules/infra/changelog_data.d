@@ -21,6 +21,29 @@ struct ChangelogRelease
 
 static immutable ChangelogRelease[] vibratoChangelogReleases = [
     ChangelogRelease(
+        "0.5.0",
+        "Renamed to Vibrato throughout (removing legacy DevCentr Vibrato shortcut), added edgeless What's new launch window, CODE_ROOT-only hive lookup, and upgraded to DUI 0.7 / devcentr-ui v0.3.0 with GlassRegion support.",
+        "GitHub",
+        "https://github.com/dev-centr/vibrato/releases/tag/v0.5.0",
+        [
+            ChangelogHighlight(
+                "sparkles",
+                "Renamed to Vibrato",
+                "Clean standalone naming across window title, UI, CLI, and Start Menu shortcut (Vibrato.lnk); upgrades remove the legacy DevCentr Vibrato.lnk shortcut."
+            ),
+            ChangelogHighlight(
+                "settings",
+                "Edgeless What's new window",
+                "Release highlights now open in the edgeless launch window."
+            ),
+            ChangelogHighlight(
+                "layers",
+                "DUI 0.7 & Win32 rendering upgrades",
+                "Upgraded to dui ~>0.7.0 and devcentr-ui v0.3.0 with synchronized ThemeMode, normalized Win32 raster policy, GlassRegion draw op support, and CODE_ROOT-only hive lookup."
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.4.1",
         "Fixed sidebar navigation capture bug, blank main content viewport, bottom-left Settings placement, removed duplicate top-right Settings & sidebar UniConfig links, and wired frame-synced DevCentr theming.",
         "GitHub",
