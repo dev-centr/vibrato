@@ -213,14 +213,16 @@ class VibratoApp
         themeSync = new ThemeSyncClient("vibrato", AppThemeOverride.init,
             (ThemeTokens nextTokens, bool dark, long) @trusted {
                 isDark = dark;
-                duiApp.theme.setTokens(nextTokens, dark ? ThemeMode.dark : ThemeMode.light, 0f);
-                duiApp.dew.windowBackground = nextTokens.colors.windowBackground;
+                const float lerpMs = duiApp.anims.reducedMotion ? 0f : themeSync.lerpDurationMs;
+                duiApp.theme.setTokens(nextTokens, dark ? ThemeMode.dark : ThemeMode.light, lerpMs);
+                duiApp.dew.windowBackground = duiApp.theme.current.colors.windowBackground;
                 version (Windows)
                 {
                     if (host !is null)
                     {
                         host.themeChanged(dark);
-                        host.syncWindowBackground(nextTokens.colors.windowBackground);
+                        host.syncWindowBackground(duiApp.theme.current.colors.windowBackground);
+                        host.startAnimTimer();
                         host.invalidate();
                     }
                 }
@@ -707,8 +709,12 @@ int main(string[] args)
                 });
             return false;
         };
-        v.host.onCustomMessage = (uint msg) @trusted {
-            return v.themeSync !is null && v.themeSync.handleWin32Message(msg);
+        v.host.onCustomMessage = (uint msg, size_t wp, ptrdiff_t lp) @trusted {
+            return v.themeSync !is null && v.themeSync.handleWin32Message(msg, wp, lp);
+        };
+        v.host.onThemeAnimationState = (bool anim) @trusted {
+            if (v.themeSync !is null)
+                v.themeSync.updateAnimationState(anim);
         };
         v.host.onSystemTheme = (bool dark) @trusted {
             if (v.themeSync !is null && v.themeSync.store.global.mode == ThemeSyncMode.system)
@@ -716,6 +722,8 @@ int main(string[] args)
         };
         if (!v.host.create("Vibrato", 1200, 800, WindowChromeMode.native_))
             return 1;
+        if (v.themeSync !is null)
+            v.themeSync.attachWindow(cast(void*) v.host.hwnd);
         v.host.themeChanged(v.isDark);
         v.host.syncWindowBackground(v.duiApp.theme.current.colors.windowBackground);
         v.host.show();
