@@ -23,6 +23,7 @@ import modules.infra.os_open : openUrlInBrowser;
 import modules.infra.uniconfig_launch : openUniConfigHome, openWithUniConfig;
 import modules.rules_editor.panel : RulesEditorPanel, ExtensionsStorePanel;
 import modules.chat_search.panel : ChatSearchPanel;
+import modules.trace_search.panel : TraceSearchPanel;
 import modules.control_plane.tasks_panel : TasksPanel;
 import modules.services.ai_config_dialog : showAIConfigDialog;
 import modules.services.context7_submit_dialog : showContext7SubmitDialog;
@@ -44,13 +45,14 @@ enum Page : size_t
 {
     rules,
     chatSearch,
+    traceSearch,
     tasks,
     extensions,
     settings,
 }
 
 immutable string[] pageLabels = [
-    "Rules", "Chat Search", "Task list", "Extensions",
+    "Rules", "Chat Search", "Trace Search", "Task list", "Extensions",
 ];
 
 /// Full-color UniConfig Config Panel app mark (dark slate tile + off-white cards + teal slider key).
@@ -100,6 +102,7 @@ class VibratoApp
 
     RulesEditorPanel rulesPanel;
     ChatSearchPanel chatPanel;
+    TraceSearchPanel tracePanel;
     TasksPanel tasksPanel;
     ExtensionsStorePanel extensionsPanel;
 
@@ -121,6 +124,7 @@ class VibratoApp
         rulesPanel = new RulesEditorPanel(catalogPath, repoPath);
         rulesPanel.setRepo(repoPath);
         chatPanel = new ChatSearchPanel();
+        tracePanel = new TraceSearchPanel();
         tasksPanel = new TasksPanel();
         extensionsPanel = new ExtensionsStorePanel(catalogPath);
     }
@@ -497,15 +501,17 @@ class VibratoApp
     Widget build() @trusted
     {
         beginKitBuild(duiApp.theme.current, uiViewportWidth() - 260f);
-        static immutable const(IconGlyph)*[4] navIcons = [
+        static immutable const(IconGlyph)*[5] navIcons = [
             &iconRules,
             &iconAnalysis,
+            &iconWorkflows,
             &iconTasks,
             &iconExtensions,
         ];
-        static immutable string[4] navKeys = [
+        static immutable string[5] navKeys = [
             "nav:rules",
             "nav:chat",
+            "nav:trace",
             "nav:tasks",
             "nav:extensions",
         ];
@@ -532,6 +538,9 @@ class VibratoApp
             break;
         case Page.chatSearch:
             content = chatPanel.build();
+            break;
+        case Page.traceSearch:
+            content = tracePanel.build();
             break;
         case Page.tasks:
             content = Col(PageHeader("Agent Task List"), tasksPanel.build());
@@ -583,7 +592,7 @@ private int runSelfTestOrShot(string screenshotPath) @trusted
     v.duiApp.init((ref UiBuilder ui) @trusted => v.build());
     v.duiApp.dew.resize(1200f, 800f);
 
-    foreach (p; 0 .. 5)
+    foreach (p; 0 .. 6)
     {
         v.page = p;
         v.duiApp.rebuild();
@@ -613,7 +622,7 @@ private int runSelfTestOrShot(string screenshotPath) @trusted
     v.duiApp.rebuild();
     fixIntrinsicSizes(v.duiApp.dew.ui.store, v.duiApp.dew.root);
     layoutTree(v.duiApp.dew.ui.store, v.duiApp.dew.root, 1200f, 800f);
-    string[4] expectKeys = ["nav:rules", "nav:chat", "nav:tasks", "nav:extensions"];
+    string[5] expectKeys = ["nav:rules", "nav:chat", "nav:trace", "nav:tasks", "nav:extensions"];
     foreach (idx, key; expectKeys)
     {
         float tx = 0, ty = 0;

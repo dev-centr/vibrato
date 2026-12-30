@@ -22,6 +22,7 @@
         },
         "dew": "~>0.1.27",
         "tgc": "~>0.2.0",
+        "protorpc": "~>0.1.1",
         "kdl": "~>0.2.0",
         "json5-dlang": {
             "repository": "git+https://github.com/dlang-supplemental/json5-dlang.git",
@@ -50,6 +51,20 @@
             ],
             "postBuildCommands-windows": [
                 "powershell -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File ../scripts/set-exe-icon.ps1 -ExePath Vibrato.exe -IcoPath assets/icons/vibrato.ico"
+            ]
+        },
+        {
+            "name": "unittest",
+            "targetType": "library",
+            "sourcePaths": [
+                "src",
+                "tests"
+            ],
+            "excludedSourceFiles": [
+                "src/app.d"
+            ],
+            "versions": [
+                "Tgc_default"
             ]
         }
     ]

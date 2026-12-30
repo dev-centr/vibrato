@@ -4,6 +4,10 @@
 :description: Release highlights and version history for Vibrato.
 :keywords: vibrato, changelog, releases
 
+== Unreleased
+
+* **Spatial Trace Search visualizer** — Added the new Trace Search page connecting to `trace-search` over `protorpc` (with CLI `--json` and offline demo trace fallbacks), rendering Vector/KV/Chain lit nodes over a dimmed workspace skeleton, hover-to-illuminate upstream/downstream coupling with sentence previews, and click-to-expand dashed pruned branches.
+
 == 0.5.0
 
 link:https://github.com/dev-centr/vibrato/releases/tag/v0.5.0[Release notes on GitHub]
