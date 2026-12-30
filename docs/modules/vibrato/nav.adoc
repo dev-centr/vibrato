@@ -1,0 +1,4 @@
+.Vibrato
+* xref:index.adoc[Overview]
+* xref:cli.adoc[CLI & Agent Usage]
+* xref:changelog.adoc[Changelog]

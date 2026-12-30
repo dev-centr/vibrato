@@ -1,0 +1,6 @@
+name: platforms
+title: Platforms
+version: ~
+# Nav owned by hub platforms-docs (dev-centr/docs antora.yml nav list). Antora keeps only the
+# last source's nav for a shared component name; a product nav: key here would clobber the
+# other platform's tree.

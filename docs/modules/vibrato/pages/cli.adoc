@@ -1,0 +1,47 @@
+= Vibrato CLI & Agent Usage
+:description: Command-line usage for driving Vibrato and its sibling helpers from agents and scripts.
+:keywords: vibrato, CLI, helpersd, dropin, agent skill, tasks
+
+Drive Vibrato via its CLI (`vibrato` / `Vibrato.exe`) and sibling helpers (`helpersd`, `dropin`) — no MCP server needed.
+
+== Commands
+
+[source,powershell]
+----
+vibrato status --json
+vibrato repos --filter dev-centr --json
+vibrato tasks path --json
+vibrato tasks list --json
+vibrato tasks add --id task-1 --title "Verify release" --status open --owner agent --detail "Smoke check" --json
+vibrato tasks set --id task-1 --status done --json
+vibrato tasks clear --json
+vibrato tools --json
+vibrato helpers status --json
+vibrato helpers check --json
+vibrato open Z:\code\github.com\dev-centr\vibrato
+----
+
+== Command summary
+
+[cols="1,2",options="header"]
+|===
+| Command | Purpose
+
+| `vibrato status --json`
+| Report Vibrato runtime status.
+
+| `vibrato repos --filter <pattern> --json`
+| Query repositories matching a filter.
+
+| `vibrato tasks path\|list\|add\|set\|clear --json`
+| Manage the DevCentr Tasks list (`tasks.kdl` / `dropin`).
+
+| `vibrato tools --json`
+| List detected developer tools.
+
+| `vibrato helpers status\|check --json`
+| Inspect and verify `helpersd` status.
+
+| `vibrato open <path>`
+| Open a repository in the Vibrato GUI.
+|===

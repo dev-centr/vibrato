@@ -1,0 +1,67 @@
+= Vibrato
+:description: Standalone AI and vibe-coding workspace extracted from DevHome.
+:keywords: vibrato, AI workspace, rules editor, chat atlas, agent tasks, devcentr, DevHome
+
+**Vibrato** is the standalone AI and vibe-coding workspace extracted from xref:devcentr:index.adoc[DevHome] (`dev-centr/devhome`) with full git history preserved via `git filter-repo`.
+
+== Architecture
+
+Vibrato focuses on agent rules, chat search, task orchestration, and AI configuration in a dedicated desktop app with its own installer and update channel.
+
+[mermaid]
+----
+flowchart LR
+  Shell["Vibrato Workspace Shell"] --> Rules["Rules Editor & Manager Launcher"]
+  Shell --> Chat["Chat Search (Chat Atlas IPC)"]
+  Shell --> Tasks["Agent Tasks (dropin control plane)"]
+  Shell --> Ext["Extensions Catalog"]
+  Shell --> AIConfig["AI Config, Role Topology & Context7"]
+  Shell --> Settings["Settings, Updates & UniConfig Handoff"]
+----
+
+== Included modules
+
+[cols="1,2",options="header"]
+|===
+| Module | Purpose
+
+| Rules Editor
+| Rules Editor and Agent Rules Manager launcher (`app/src/modules/rules_editor/`).
+
+| Chat Search
+| Embedded Chat Search / Chat Atlas IPC (`app/src/modules/chat_search/`).
+
+| Agent Task List
+| Agent Task List / `dropin` control plane (`app/src/modules/control_plane/`).
+
+| Extensions Catalog
+| Extensions Catalog (`app/src/modules/extensions_catalog/`).
+
+| AI Services
+| AI Config, AI Stack Role Topology Composer, AI Providers, AI Client Profiles, Context7 Submit, and AI Changelog Generator (`app/src/modules/services/`).
+
+| Settings & Diagnostics
+| Standardized Updates & Diagnostics (`app-essentials`), revisitable What's new changelog, and UniConfig handoff.
+
+| Brand & Skill Assets
+| Vibrato brand icon assets (`app/assets/icons/vibrato*`) and agent skill (`skills/vibrato/`).
+|===
+
+== Build
+
+[source,powershell]
+----
+cd app
+dub build --compiler=ldc2
+----
+
+== Release & Install
+
+Tagged `v*` releases build `Vibrato-<version>-windows-x64-setup.exe` via Ibex NSIS (`installer.kdl`), emit `latest.json` (`devcentr.update-feed/v1`) and `SHA256SUMS`, and install the `vibrato` shim.
+
+== Further reading
+
+* xref:cli.adoc[CLI & Agent Usage] — drive Vibrato and sibling helpers (`helpersd`, `dropin`) from the command line.
+* xref:changelog.adoc[Changelog] — release highlights and version history.
+* xref:devcentr:index.adoc[DevHome] — companion desktop launcher and Development Orchestration Suite.
+* link:https://github.com/dev-centr/vibrato[Vibrato on GitHub] — source repository and releases.
