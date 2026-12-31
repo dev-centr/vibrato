@@ -1,6 +1,6 @@
 {
     "name": "vibrato",
-    "description": "Vibrato — AI / vibe-coding workspace",
+    "description": "Vibrato — standalone desktop workspace for AI rules, chat history search, live agent search traces, and agent tasks",
     "targetType": "executable",
     "targetName": "Vibrato",
     "sourcePaths": [

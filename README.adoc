@@ -1,11 +1,20 @@
 = Vibrato
 
-Standalone AI / vibe-coding workspace extracted from the DevCentr suite with full git history preserved via `git filter-repo`.
+Standalone desktop workspace for AI rules, chat history search, live agent search traces, task lists, and AI stack configuration.
 
-== Included modules
+== In Plain English
+
+Vibrato puts your day-to-day AI coding tools in one calm desktop app. Use it to edit shared agent rules, search past conversations across your AI tools, inspect interactive maps of what an AI search engine read or skipped (*Trace Search*), track queued agent tasks, and configure AI providers and extensions.
+
+== How It Works (Technical)
+
+Vibrato is a standalone D/Dew/DUI desktop application in the DevCentr suite with its own installer, auto-update channel, and IPC integrations.
+
+=== Included modules
 
 * Rules Editor and Agent Rules Manager launcher (`app/src/modules/rules_editor/`)
 * Embedded Chat Search / Chat Atlas IPC (`app/src/modules/chat_search/`)
+* Embedded Spatial Search-Trace Visualizer (`app/src/modules/trace_search/` — interactive `TraceCanvas` and `protorpc` client for `trace-search`)
 * Agent Task List / dropin control plane (`app/src/modules/control_plane/`)
 * Extensions Catalog (`app/src/modules/extensions_catalog/`)
 * AI Config, AI Stack Role Topology Composer, AI Providers, AI Client Profiles, Context7 Submit, and AI Changelog Generator (`app/src/modules/services/`)

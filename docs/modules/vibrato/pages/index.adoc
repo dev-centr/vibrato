@@ -1,18 +1,23 @@
 = Vibrato
-:description: Standalone AI and vibe-coding workspace extracted from DevHome.
-:keywords: vibrato, AI workspace, rules editor, chat atlas, agent tasks, devcentr, DevHome
+:description: Standalone desktop workspace for AI rules, chat history search, live agent search traces, task lists, and AI stack configuration.
+:keywords: vibrato, AI workspace, rules editor, chat atlas, trace search, agent tasks, devcentr, DevHome
 
-**Vibrato** is the standalone AI and vibe-coding workspace extracted from xref:devcentr:index.adoc[DevHome] (`dev-centr/devhome`) with full git history preserved via `git filter-repo`.
+**Vibrato** is the standalone desktop workspace for AI rules, past chat search, live agent search traces, task lists, and AI stack configuration inside the xref:devcentr:index.adoc[DevHome] suite.
 
-== Architecture
+== In Plain English
 
-Vibrato focuses on agent rules, chat search, task orchestration, and AI configuration in a dedicated desktop app with its own installer and update channel.
+Vibrato brings your day-to-day AI coding workflows into one focused desktop app. Edit shared agent rules, search past conversations from your AI tools, watch interactive maps showing every file an AI search engine read or skipped (*Trace Search*), track queued agent tasks, and configure AI providers and extensions.
+
+== How It Works (Technical)
+
+Vibrato ships as a dedicated desktop app with its own installer and update channel, connecting to sibling local daemons over IPC (`chat-atlas`, `trace-search` via `protorpc`, and `dropin`).
 
 [mermaid]
 ----
 flowchart LR
   Shell["Vibrato Workspace Shell"] --> Rules["Rules Editor & Manager Launcher"]
   Shell --> Chat["Chat Search (Chat Atlas IPC)"]
+  Shell --> Trace["Trace Search (Spatial Graph Canvas)"]
   Shell --> Tasks["Agent Tasks (dropin control plane)"]
   Shell --> Ext["Extensions Catalog"]
   Shell --> AIConfig["AI Config, Role Topology & Context7"]
@@ -30,6 +35,9 @@ flowchart LR
 
 | Chat Search
 | Embedded Chat Search / Chat Atlas IPC (`app/src/modules/chat_search/`).
+
+| Trace Search
+| Embedded spatial search-trace visualizer (`app/src/modules/trace_search/`): `TraceCanvas`, sentence preview pane, and `protorpc` client for expanding pruned branches on `trace-search`.
 
 | Agent Task List
 | Agent Task List / `dropin` control plane (`app/src/modules/control_plane/`).
