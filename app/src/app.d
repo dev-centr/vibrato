@@ -455,13 +455,20 @@ class VibratoApp
                 ]),
             ]);
             static immutable IconGlyph iconVibratoOriginal = IconGlyph("vibrato-original", 48f, [
-                IconLayer(IconColorSlot.custom, true, 0f, true, ColorRgba(0x0F, 0x17, 0x2A, 255), [
+                IconLayer(IconColorSlot.custom, true, 0f, true, ColorRgba(0x16, 0x20, 0x32, 255), [
                     IconPrim.rect(0f, 0f, 48f, 48f, 11f),
                 ]),
-                IconLayer(IconColorSlot.custom, false, 4.5f, true, ColorRgba(0xE8, 0xEE, 0xF7, 255), [
-                    IconPrim.moveTo(5.8f, 11.2f),
-                    IconPrim.cubicTo(11f, 0f, 16f, 42.1f, 24f, 42.1f),
-                    IconPrim.cubicTo(32f, 42.1f, 37f, 0f, 42.2f, 11.2f),
+                IconLayer(IconColorSlot.custom, false, 0.75f, true, ColorRgba(0x2A, 0x39, 0x52, 255), [
+                    IconPrim.rect(0.375f, 0.375f, 47.25f, 47.25f, 10.625f),
+                ]),
+                IconLayer(IconColorSlot.custom, false, 4.485f, true, ColorRgba(0xE8, 0xEE, 0xF7, 255), [
+                    IconPrim.moveTo(5.77f, 11.17f),
+                    IconPrim.cubicTo(6.98f, 7.81f, 8.20f, 5.85f, 9.41f, 5.85f),
+                    IconPrim.cubicTo(12.08f, 5.85f, 14.39f, 14.96f, 16.71f, 24.00f),
+                    IconPrim.cubicTo(19.02f, 33.04f, 21.33f, 42.15f, 24.00f, 42.15f),
+                    IconPrim.cubicTo(26.67f, 42.15f, 28.98f, 33.04f, 31.29f, 24.00f),
+                    IconPrim.cubicTo(33.61f, 14.96f, 35.92f, 5.85f, 38.59f, 5.85f),
+                    IconPrim.cubicTo(39.80f, 5.85f, 41.02f, 7.81f, 42.23f, 11.17f),
                 ]),
             ]);
             AppIconChoice[2] choices = [
@@ -703,6 +710,12 @@ int main(string[] args)
         return runSelfTestOrShot(shotPath);
     version (Windows)
     {
+        auto singleGuard = acquireVibratoSingleInstance();
+        if (singleGuard.alreadyRunning)
+            return 0;
+        scope (exit)
+            singleGuard.release();
+
         auto v = new VibratoApp();
         v.duiApp.init((ref UiBuilder ui) @trusted => v.build());
         v.host = new Win32Host(&v.duiApp);
