@@ -42,6 +42,7 @@ class VariantSpec:
     x_right: float = 236.0
     env_power: float = 0.0  # 0.0 => uniform E(u)=1; >0 => E(u)=cos(pi*u/2)^env_power
     samples: int = 320
+    basis: str = "cos"      # "cos" (trough-centered) or "sin" (zero-crossing start/end)
 
 
 VARIANTS: Tuple[VariantSpec, ...] = (
@@ -141,11 +142,50 @@ VARIANTS: Tuple[VariantSpec, ...] = (
         env_power=0.25,
         samples=320,
     ),
+    VariantSpec(
+        slug="11-v-1p0-cos-rgb",
+        label="11 · 1.00p V (360° cos · RGB)",
+        subtitle="Exact 1 period · [-π, +π] · crest→trough→crest",
+        periods=1.0,
+        palette="rgb",
+        x_left=18.0,
+        x_right=238.0,
+        amp=96.0,
+        env_power=0.0,
+        samples=320,
+        basis="cos",
+    ),
+    VariantSpec(
+        slug="12-v-1p0-cos-cm",
+        label="12 · 1.00p V (360° cos · C/M)",
+        subtitle="Exact 1 period · [-π, +π] · Cyan/Magenta",
+        periods=1.0,
+        palette="cm",
+        x_left=18.0,
+        x_right=238.0,
+        amp=96.0,
+        env_power=0.0,
+        samples=320,
+        basis="cos",
+    ),
+    VariantSpec(
+        slug="13-sine-1p0-rgb",
+        label="13 · 1.00p Sine (360° sin · RGB)",
+        subtitle="Exact 1 period · [0, 2π] · y=0→crest→y=0→trough→y=0",
+        periods=1.0,
+        palette="rgb",
+        x_left=18.0,
+        x_right=238.0,
+        amp=96.0,
+        env_power=0.0,
+        samples=320,
+        basis="sin",
+    ),
 )
 
 
 def sample_wave(spec: VariantSpec) -> Tuple[List[float], List[float]]:
-    """Sample x and enveloped basis value E(u) * cos(theta(u)) across [x_left, x_right]."""
+    """Sample x and enveloped basis value across [x_left, x_right]."""
     xs: List[float] = []
     ss: List[float] = []
     n = spec.samples
@@ -153,12 +193,17 @@ def sample_wave(spec: VariantSpec) -> Tuple[List[float], List[float]]:
         t = i / n
         u = 2.0 * t - 1.0  # [-1, +1]
         x = spec.x_left + (spec.x_right - spec.x_left) * t
-        theta = u * math.pi * spec.periods
         env = 1.0
         if spec.env_power > 0.0:
             env = max(0.0, math.cos(0.5 * math.pi * u)) ** spec.env_power
+        if spec.basis == "sin":
+            theta = t * 2.0 * math.pi * spec.periods
+            val = math.sin(theta)
+        else:
+            theta = u * math.pi * spec.periods
+            val = math.cos(theta)
         xs.append(x)
-        ss.append(env * math.cos(theta))
+        ss.append(env * val)
     return xs, ss
 
 
@@ -333,10 +378,111 @@ def build_contact_sheet(inkscape: str, out_dir: Path, rows: List[Tuple[str, str,
     return cs_png
 
 
+def _mini_wave_guide_svg(spec: VariantSpec, gx: float, gy: float, gw: float, gh: float) -> str:
+    """Small inline SVG diagram with dashed y=0 midline, wave curve, and zero-crossing dots."""
+    mid = gy + gh * 0.5
+    amp = gh * 0.36
+    n = 80
+    pts = []
+    zeros = []
+    prev_v = None
+    prev_x = None
+    for i in range(n + 1):
+        t = i / n
+        u = 2.0 * t - 1.0
+        x = gx + gw * t
+        env = max(0.0, math.cos(0.5 * math.pi * u)) ** spec.env_power if spec.env_power > 0.0 else 1.0
+        if spec.basis == "sin":
+            v = env * math.sin(t * 2.0 * math.pi * spec.periods)
+        else:
+            v = env * math.cos(u * math.pi * spec.periods)
+        y = mid + amp * v
+        pts.append(f"{x:.1f},{y:.1f}")
+        if abs(v) < 0.025 and (not zeros or x - zeros[-1] > 8.0):
+            zeros.append(x)
+        elif prev_v is not None and prev_v * v < 0.0:
+            zx = prev_x + (x - prev_x) * (abs(prev_v) / (abs(prev_v) + abs(v)))
+            if not zeros or zx - zeros[-1] > 8.0:
+                zeros.append(zx)
+        prev_v = v
+        prev_x = x
+    out = [
+        f'<rect x="{gx:.1f}" y="{gy:.1f}" width="{gw:.1f}" height="{gh:.1f}" rx="6" fill="#0B1120" stroke="#1E293B"/>',
+        f'<line x1="{gx + 4:.1f}" y1="{mid:.1f}" x2="{gx + gw - 4:.1f}" y2="{mid:.1f}" stroke="#475569" stroke-width="1" stroke-dasharray="3 3"/>',
+        f'<polyline fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linejoin="round" points="{" ".join(pts)}"/>',
+    ]
+    for zx in zeros:
+        out.append(f'<circle cx="{zx:.1f}" cy="{mid:.1f}" r="2.6" fill="#FDE047" stroke="#0B1120" stroke-width="0.8"/>')
+    return "\n".join(out)
+
+
+def build_period_ladder(inkscape: str, out_dir: Path) -> Path:
+    """Compare 0.75p, exact 1.00p (cos & sin), 1.25p, and 1.50p with inline zero-crossing guides."""
+    def b64(p: Path) -> str:
+        return "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+
+    by_slug = {v.slug: v for v in VARIANTS}
+    ladder = [
+        ("02-v-0p75-rgb-prism", "02 · 0.75p cos (270°)", "θ ∈ [−3π/4, +3π/4] · smaller than 1 full period"),
+        ("11-v-1p0-cos-rgb", "11 · 1.00p cos (360° · RGB)", "θ ∈ [−π, +π] · EXACT 1 period · crest→trough→crest"),
+        ("12-v-1p0-cos-cm", "12 · 1.00p cos (360° · C/M)", "θ ∈ [−π, +π] · EXACT 1 period · Cyan/Magenta"),
+        ("13-sine-1p0-rgb", "13 · 1.00p sin (360° · RGB)", "θ ∈ [0, 2π] · EXACT 1 period · classic S-sine"),
+        ("10-cursive-v-1p25-rgb", "10 · 1.25p cos (450° · RGB)", "θ ∈ [−5π/4, +5π/4] · canonical Vibrato span"),
+        ("05-cursive-v-1p5-rgb", "05 · 1.50p cos (540° · RGB)", "θ ∈ [−3π/2, +3π/2] · 3 half-periods · y=0 ends"),
+    ]
+
+    W = 1480
+    ROW_H = 216
+    HEADER_H = 92
+    H = HEADER_H + len(ladder) * ROW_H + 30
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">',
+        f'<rect width="{W}" height="{H}" fill="#0B1120"/>',
+        '<text x="36" y="42" fill="#F8FAFC" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="700">Vibrato Period Ladder · What Exact 1.00 Period (360°) Looks Like</text>',
+        '<text x="36" y="66" fill="#94A3B8" font-family="Segoe UI, Arial, sans-serif" font-size="13">Blue curve = basis function · Dashed line = y=0 midline · Yellow dots = exact pinch points (s(θ)=0) · Rendered with Inkscape CLI</text>',
+        '<text x="360" y="86" fill="#64748B" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="600">256px (composited)</text>',
+        '<text x="580" y="86" fill="#64748B" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="600">128px</text>',
+        '<text x="745" y="86" fill="#64748B" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="600">48px</text>',
+        '<text x="840" y="86" fill="#64748B" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="600">32px</text>',
+        '<text x="955" y="86" fill="#64748B" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="600">256px (blend src)</text>',
+        '<text x="1195" y="86" fill="#64748B" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="600">Light surface (128 / 48 / 32)</text>',
+    ]
+
+    for i, (slug, title, subtitle) in enumerate(ladder):
+        spec = by_slug[slug]
+        y = HEADER_H + i * ROW_H
+        is_one = slug in ("11-v-1p0-cos-rgb", "12-v-1p0-cos-cm", "13-sine-1p0-rgb")
+        stroke = "#38BDF8" if is_one else "#1E293B"
+        sw = "1.5" if is_one else "1"
+        parts.append(f'<rect x="24" y="{y + 6}" width="{W - 48}" height="{ROW_H - 12}" rx="12" fill="#111827" stroke="{stroke}" stroke-width="{sw}"/>')
+        parts.append(f'<text x="44" y="{y + 48}" fill="{"#7DD3FC" if is_one else "#E2E8F0"}" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="600">{title}</text>')
+        parts.append(f'<text x="44" y="{y + 70}" fill="#94A3B8" font-family="Segoe UI, Arial, sans-serif" font-size="11">{subtitle}</text>')
+        parts.append(_mini_wave_guide_svg(spec, 44, y + 88, 280, 96))
+
+        parts.append(f'<image href="{b64(out_dir / f"{slug}-comp-256.png")}" x="360" y="{y + 18}" width="180" height="180"/>')
+        parts.append(f'<image href="{b64(out_dir / f"{slug}-comp-128.png")}" x="570" y="{y + 44}" width="128" height="128"/>')
+        parts.append(f'<image href="{b64(out_dir / f"{slug}-comp-48.png")}" x="735" y="{y + 84}" width="48" height="48"/>')
+        parts.append(f'<image href="{b64(out_dir / f"{slug}-comp-32.png")}" x="832" y="{y + 92}" width="32" height="32"/>')
+        parts.append(f'<image href="{b64(out_dir / f"{slug}-blend-256.png")}" x="948" y="{y + 18}" width="180" height="180"/>')
+
+        parts.append(f'<rect x="1175" y="{y + 18}" width="256" height="180" rx="12" fill="#F1F5F9"/>')
+        parts.append(f'<image href="{b64(out_dir / f"{slug}-comp-128.png")}" x="1192" y="{y + 44}" width="128" height="128"/>')
+        parts.append(f'<image href="{b64(out_dir / f"{slug}-comp-48.png")}" x="1332" y="{y + 84}" width="48" height="48"/>')
+        parts.append(f'<image href="{b64(out_dir / f"{slug}-comp-32.png")}" x="1388" y="{y + 92}" width="32" height="32"/>')
+
+    parts.append("</svg>")
+    out_svg = out_dir / "contact-sheet-v3-period-ladder.svg"
+    out_png = out_dir / "contact-sheet-v3-period-ladder.png"
+    out_svg.write_text("\n".join(parts), encoding="utf-8", newline="\n")
+    render_svg(inkscape, out_svg, out_png, W, H)
+    return out_png
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Generate Vibrato chromatic sine-wave SVG marks.")
     ap.add_argument("--svg-dir", type=Path, default=DEFAULT_SVG_DIR, help="Directory for generated SVGs")
     ap.add_argument("--render", action="store_true", help="Render PNGs and contact sheet via Inkscape")
+    ap.add_argument("--ladder", action="store_true", help="Also build contact-sheet-v3-period-ladder.png")
     ap.add_argument("--out-dir", type=Path, default=None, help="Directory for rendered PNGs/contact sheet")
     ap.add_argument("--inkscape", default=DEFAULT_INKSCAPE, help="Path to inkscape.com")
     ap.add_argument("--skip-existing", action="store_true", help="Skip rendering PNGs that already exist")
@@ -385,6 +531,9 @@ def main() -> None:
         out_dir = args.out_dir or (args.svg_dir / "renders")
         cs_png = build_contact_sheet(args.inkscape, out_dir, rendered_rows)
         print(f"Contact sheet: {cs_png}")
+        if args.ladder:
+            ladder_png = build_period_ladder(args.inkscape, out_dir)
+            print(f"Period ladder: {ladder_png}")
 
 
 if __name__ == "__main__":

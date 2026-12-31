@@ -14,7 +14,7 @@ $$\theta(u) = u \cdot \pi \cdot P$$
 
 $$E(u) = \begin{cases} 1 & p = 0 \text{ (uniform)} \\ \max\bigl(0,\ \cos(\tfrac{\pi}{2} u)\bigr)^{p} & p > 0 \text{ (center-weighted envelope)} \end{cases}$$
 
-$$s(u) = E(u)\,\cos\bigl(\theta(u)\bigr)$$
+$$s(u) = \begin{cases} E(u)\,\cos(u \cdot \pi \cdot P) & \text{basis} = \text{cos (trough-centered)} \\ E(u)\,\sin\bigl((u + 1) \cdot \pi \cdot P\bigr) & \text{basis} = \text{sin (zero-crossing start/end)} \end{cases}$$
 
 A filled ribbon spanning normalized amplitude interval $[k_{\text{lo}}, k_{\text{hi}}]$ is the closed region bounded by:
 
@@ -75,6 +75,9 @@ Flattened non-overlapping regions (`*-composited.svg`, zero blend-mode dependenc
 | `08-cursive-v-2p5-enveloped-rgb` | `2.5` | `0.55` | `rgb` | Center-weighted 2.5p cursive V tapering cleanly to `y=0` tips |
 | `09-cursive-v-2p0-enveloped-rgb` | `2.0` | `0.75` | `rgb` | Even-period 2.0p wave pinched to `y=0` via cosine-bell envelope |
 | `10-cursive-v-1p25-rgb` | `1.25` | `0.25` | `rgb` | Exact canonical `00` Vibrato V span (`[-5π/4, +5π/4]`), gently tapered `y=0` tips |
+| `11-v-1p0-cos-rgb` | `1.00` (`cos`) | `0` | `rgb` | Exact 1 period (`360°`, `[-π, +π]`): crest → pinch → trough → pinch → crest |
+| `12-v-1p0-cos-cm` | `1.00` (`cos`) | `0` | `cm` | Same exact `1.00p` trough-centered cosine in 2-band Cyan/Magenta |
+| `13-sine-1p0-rgb` | `1.00` (`sin`) | `0` | `rgb` | Exact 1 period (`360°`, `[0, 2π]`): classic S-sine starting, crossing, and ending at `y=0` |
 
 ## Inkscape Press-Out
 
