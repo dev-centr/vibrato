@@ -74,8 +74,8 @@ Flattened non-overlapping regions (`*-composited.svg`, zero blend-mode dependenc
 | `07-cursive-v-2p5-rgb` | `2.5` | `0` | `rgb` | Uniform 2.5p harmonic wave with exact `y=0` outer pinch points |
 | `08-cursive-v-2p5-enveloped-rgb` | `2.5` | `0.55` | `rgb` | Center-weighted 2.5p cursive V tapering cleanly to `y=0` tips |
 | `09-cursive-v-2p0-enveloped-rgb` | `2.0` | `0.75` | `rgb` | Even-period 2.0p wave pinched to `y=0` via cosine-bell envelope |
-| `10-cursive-v-1p25-rgb` | `1.25` | `0.25` | `rgb` | Exact canonical `00` Vibrato V span (`[-5π/4, +5π/4]`), gently tapered `y=0` tips |
-| `11-v-1p0-cos-rgb` | `1.00` (`cos`) | `0` | `rgb` | Exact 1 period (`360°`, `[-π, +π]`): crest → pinch → trough → pinch → crest |
+| `10-cursive-v-1p25-rgb` | `1.25` | `0.25` | `rgb` | Preserved alternative (`10-cursive-v-1p25-rgb.ico`) — exact canonical `00` span, tapered `y=0` tips |
+| **`11-v-1p0-cos-rgb`** | **`1.00` (`cos`)** | **`0`** | **`rgb`** | **LIVE default (`../vibrato-mark.svg`, `../vibrato.ico`) — exact 1 period (`360°`, `[-π, +π]`)** |
 | `12-v-1p0-cos-cm` | `1.00` (`cos`) | `0` | `cm` | Same exact `1.00p` trough-centered cosine in 2-band Cyan/Magenta |
 | `13-sine-1p0-rgb` | `1.00` (`sin`) | `0` | `rgb` | Exact 1 period (`360°`, `[0, 2π]`): classic S-sine starting, crossing, and ending at `y=0` |
 
