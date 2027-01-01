@@ -6,6 +6,8 @@
 
 == Unreleased
 
+* Bumped the DUB pins to `dui` `~>0.8.15` and `dew` `~>0.1.31`.
+
 * **Spatial Trace Search visualizer** — Added the new Trace Search page connecting to `trace-search` over `protorpc` (with CLI `--json` and offline demo trace fallbacks), rendering Vector/KV/Chain lit nodes over a dimmed workspace skeleton, hover-to-illuminate upstream/downstream coupling with sentence previews, and click-to-expand dashed pruned branches.
 
 == 0.5.0
